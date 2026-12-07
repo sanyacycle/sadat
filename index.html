@@ -39,7 +39,15 @@
         ::-webkit-scrollbar { width: 5px; height: 5px; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
         .dark ::-webkit-scrollbar-thumb { background: #334155; }
+        /* جهاز الطيار: واجهة العميل مخفية تماماً */
+        html.rider-mode #view-client { display: none !important; }
+        html.rider-mode #clientBottomNav { display: none !important; }
+        html.rider-mode #headerCaptainSwitchBtn { display: none !important; }
     </style>
+    <script>
+        /* يشتغل قبل رسم الصفحة: لو الجهاز متثبت على طيار، منعرضش واجهة العميل ولا مرة */
+        try { if (localStorage.getItem('sc_rider_session_v1')) document.documentElement.classList.add('rider-mode'); } catch (e) {}
+    </script>
 </head>
 <body class="bg-[#f8f7fc] dark:bg-[#090d16] text-slate-900 dark:text-slate-100 min-h-screen pb-24 transition-colors duration-200">
 
@@ -335,7 +343,7 @@
                 <div class="text-center space-y-1">
                     <div class="w-14 h-14 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center text-3xl mx-auto">🛵</div>
                     <h2 class="text-xl font-black text-amber-400">دخول طيارين ثانية سيكل</h2>
-                    <p class="text-xs text-slate-400">أدخل رقم موبايلك وكود التفعيل الثابت. <b class="text-emerald-400">(يفتح تلقائياً بعد 3 مرات!)</b></p>
+                    <p class="text-xs text-slate-400">أدخل رقم موبايلك وكود التفعيل الثابت. <b class="text-emerald-400">(دخول مرة واحدة، وبعدها بيفتح على صفحتك على طول!)</b></p>
                 </div>
                 <form onsubmit="handleCaptainLogin(event)" class="space-y-3">
                     <input type="tel" id="capPhoneIn" required placeholder="رقم الموبايل (010xxxxxxxx)" dir="ltr" class="w-full p-3 rounded-xl bg-black border border-slate-700 text-center font-black text-sm">
@@ -819,8 +827,11 @@
                     } else if (DEFAULT_DATA[key] && Object.keys(DEFAULT_DATA[key]).length > 0) {
                         db.ref(key).set(DEFAULT_DATA[key]);
                     }
+                    if (key === 'captains') captainsLoaded = true;
                     populateDropdowns();
                     renderAll();
+                    // بعد وصول بيانات الطيارين نأكد إن الجهاز المتثبت على طيار بيفتح على صفحته
+                    if (key === 'captains') applyRoleUI();
                 });
             });
             db.ref('system_logs').limitToLast(10).on('value', snap => {
@@ -831,16 +842,44 @@
         }
 
         // ================= 4. قفل الأدوار والتنقل =================
+        const RIDER_SESSION_KEY = 'sc_rider_session_v1';
+        let captainsLoaded = false;
         function getRole() { try { return JSON.parse(localStorage.getItem('sc_role_v4') || '{}'); } catch(e) { return {}; } }
         function setRole(obj) { localStorage.setItem('sc_role_v4', JSON.stringify(obj)); applyRoleUI(); }
+
+        // جلسة الطيار الدائمة: أول دخول ناجح يثبّت الجهاز على صفحة الطيار للأبد
+        function getRiderSession() { try { return JSON.parse(localStorage.getItem(RIDER_SESSION_KEY) || 'null'); } catch(e) { return null; } }
+        function saveRiderSession(cap) {
+            try { localStorage.setItem(RIDER_SESSION_KEY, JSON.stringify({ captainId: cap.id, phone: cap.phone, name: cap.name, since: Date.now() })); } catch(e) {}
+            document.documentElement.classList.add('rider-mode');
+        }
+        function clearRiderSession() {
+            try { localStorage.removeItem(RIDER_SESSION_KEY); } catch(e) {}
+            document.documentElement.classList.remove('rider-mode');
+        }
+        function isRiderDevice() { return Boolean(getRiderSession()); }
+
         function applyRoleUI() {
-            const r = getRole();
             const capBtn = document.getElementById('headerCaptainSwitchBtn');
+            const session = getRiderSession();
+            let r = getRole();
+            // لو الجهاز متثبت على طيار، نرجّع جلسته تلقائياً في كل فتحة للتطبيق
+            if (session && session.captainId && (r.captainId !== session.captainId || r.role !== 'captain' || !r.loggedInNow)) {
+                r = { role: 'captain', captainId: session.captainId, loginCount: Math.max(r.loginCount || 0, 1), loggedInNow: true };
+                localStorage.setItem('sc_role_v4', JSON.stringify(r));
+            }
             if (adminUnlocked) { capBtn.classList.remove('hidden'); return; }
+            if (session) { capBtn.classList.add('hidden'); switchView('captain'); return; }
             if (r.role === 'client') { capBtn.classList.add('hidden'); }
             else if (r.role === 'captain') { capBtn.classList.add('hidden'); switchView('captain'); }
         }
-        function resetDeviceLock() { localStorage.removeItem('sc_role_v4'); document.getElementById('headerCaptainSwitchBtn').classList.remove('hidden'); showToast("✅ تم فك قفل الجهاز للاختبار"); }
+        function resetDeviceLock() {
+            localStorage.removeItem('sc_role_v4');
+            clearRiderSession();
+            document.getElementById('headerCaptainSwitchBtn').classList.remove('hidden');
+            if (!adminUnlocked) switchView('client');
+            showToast("✅ تم فك قفل الجهاز للاختبار");
+        }
 
         function toggleDarkMode() {
             document.documentElement.classList.toggle('dark');
@@ -864,8 +903,10 @@
         function switchView(v) {
             ['client', 'captain', 'admin'].forEach(x => document.getElementById('view-' + x).classList.toggle('hidden', x !== v));
             document.getElementById('clientBottomNav').classList.toggle('hidden', v !== 'client');
-            const r = getRole();
-            const isCapAuth = Boolean(r.captainId && state.captains[r.captainId] && (r.loggedInNow || (r.loginCount || 0) >= 3));
+            const r = getRole(), session = getRiderSession();
+            const sessionMatch = Boolean(session && session.captainId && session.captainId === r.captainId);
+            const capExists = !captainsLoaded || Boolean(r.captainId && state.captains && state.captains[r.captainId]);
+            const isCapAuth = Boolean(r.captainId && capExists && (sessionMatch || r.loggedInNow || (r.loginCount || 0) >= 3));
             document.getElementById('captainBottomNav').classList.toggle('hidden', !(v === 'captain' && isCapAuth));
             if (v === 'captain') {
                 document.getElementById('capLoginBox').classList.toggle('hidden', isCapAuth);
@@ -1103,7 +1144,7 @@
             e.target.reset(); showToast("⭐ شكراً لمشاركتك رأيك!");
         }
 
-        // ================= 6. منطق الطيارين (دخول تلقائي بعد 3 مرات + رادار) =================
+        // ================= 6. منطق الطيارين (تثبيت الجهاز على صفحة الطيار من أول دخول) =================
         function handleCaptainLogin(e) {
             e.preventDefault();
             const ph = document.getElementById('capPhoneIn').value.trim(), pin = document.getElementById('capPinIn').value.trim();
@@ -1111,12 +1152,14 @@
             if (!cap) { showToast("❌ الرقم غير مسجل كطيار", "", "❌"); return; }
             if (String(cap.pin) !== pin) { showToast("❌ كود التفعيل غير صحيح", "", "❌"); return; }
             const prev = getRole(), cnt = (prev.captainId === cap.id ? (prev.loginCount || 0) : 0) + 1;
+            saveRiderSession(cap);
             setRole({ role: 'captain', captainId: cap.id, loginCount: cnt, loggedInNow: true });
             switchView('captain');
-            showToast(`🎉 أهلاً بك يا ${cap.name}!`, cnt >= 3 ? "تم تفعيل الدخول التلقائي الدائم ⚡" : `تسجيل دخول (${cnt}/3)`);
+            showToast(`🎉 أهلاً بك يا ${cap.name}!`, "الجهاز اتقفل على صفحتك، وهتفتح عليها على طول ⚡");
         }
         function logoutCaptain() {
-            const r = getRole(); r.loggedInNow = false; setRole(r);
+            clearRiderSession();
+            setRole({ role: 'captain', captainId: getRole().captainId, loginCount: 0, loggedInNow: false });
             document.getElementById('capWorkspace').classList.add('hidden');
             document.getElementById('capLoginBox').classList.remove('hidden');
             document.getElementById('captainBottomNav').classList.add('hidden');
@@ -1190,7 +1233,7 @@
                 db.ref('settings/adminPin').set(p).then(() => { document.getElementById('newAdminPinInput').value = ''; closeModal('changePinModal'); showToast("✅ تم تحديث الرقم السري بنجاح"); });
             } else showToast("⚠️ يجب أن يكون 4 أرقام على الأقل", "", "⚠️");
         }
-        function lockAdmin() { adminUnlocked = false; document.getElementById('headerAdminBtn').classList.add('hidden'); switchView('client'); }
+        function lockAdmin() { adminUnlocked = false; document.getElementById('headerAdminBtn').classList.add('hidden'); switchView(isRiderDevice() ? 'captain' : 'client'); }
 
         // أرشفة احتياطية لـ Google Sheets + نسخ الكود لـ GitHub
         function pushBackupToGoogleSheet() {
@@ -1418,7 +1461,7 @@
             const r = getRole(), cap = r.captainId ? state.captains[r.captainId] : null;
             if (cap) {
                 document.getElementById('capHeaderName').innerText = cap.name;
-                document.getElementById('capAutoBadge').innerText = (r.loginCount || 0) >= 3 ? "⚡ دخول تلقائي" : `(${r.loginCount || 1}/3)`;
+                document.getElementById('capAutoBadge').innerText = isRiderDevice() ? "⚡ دخول تلقائي" : `(${r.loginCount || 1}/3)`;
                 document.getElementById('capHeaderVeh').innerText = `${cap.vehicle === 'تريسيكل' ? '🛺 تريسيكل' : '🛵 موتوسيكل'} • 📍 ${cap.currentZone || 'السوق'}`;
                 document.getElementById('capPaidVal').innerText = (cap.totalPaid || 100) + ' ج';
                 document.getElementById('capDedVal').innerText = (cap.totalDeducted || 0) + ' ج';
@@ -1479,6 +1522,12 @@
                 document.getElementById('wComm').innerText = myDone.reduce((s, o) => s + Number(o.commission || 0), 0).toFixed(1) + ' ج';
                 document.getElementById('wNet').innerText = myDone.reduce((s, o) => s + Number(o.riderNet || 0), 0).toFixed(1) + ' ج';
                 document.getElementById('capLedgerBody').innerHTML = myDone.map(o => `<tr><td class="p-2 font-black">#${o.storeCode}</td><td class="p-2">${o.to}</td><td class="p-2 font-bold">${o.fee}ج</td><td class="p-2 text-rose-500 font-black">-${o.commission || 0}ج</td><td class="p-2 text-emerald-600 font-black">+${o.riderNet || o.fee}ج</td><td class="p-2">${o.status}</td></tr>`).join('') || `<tr><td colspan="6" class="p-4 text-center text-slate-400">لا توجد أوردرات بعد</td></tr>`;
+            } else if (isRiderDevice()) {
+                // الجهاز متثبت على طيار لكن بيانات فايربيز لسه مجتش (نت ضعيف) — نعرض اسمه بدل ما يطلعله فورم دخول
+                const rs = getRiderSession() || {};
+                document.getElementById('capHeaderName').innerText = rs.name || 'طيار ثانية سيكل';
+                document.getElementById('capAutoBadge').innerText = "⚡ دخول تلقائي";
+                document.getElementById('capHeaderVeh').innerText = "⏳ جاري تحميل بياناتك...";
             }
 
             if (adminUnlocked) {
