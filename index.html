@@ -22,6 +22,7 @@
     <!-- Firebase Realtime Database SDK -->
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 
     <style>
         body { font-family: 'Cairo', sans-serif; -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
@@ -457,7 +458,7 @@
                 </div>
                 <div class="flex flex-wrap gap-1.5">
                     <button onclick="resetDeviceLock()" class="bg-emerald-600 px-3 py-1.5 rounded-xl text-xs font-black">🔄 فك قفل جهازي</button>
-                    <button onclick="openModal('changePinModal')" class="bg-slate-800 px-3 py-1.5 rounded-xl text-xs font-bold">🔑 تغيير الرقم السري</button>
+                    <button onclick="openModal('changePinModal')" class="bg-slate-800 px-3 py-1.5 rounded-xl text-xs font-bold">🔑 تغيير كلمة السر</button>
                     <button onclick="lockAdmin()" class="bg-rose-600 px-3 py-1.5 rounded-xl text-xs font-black">قفل وإخفاء</button>
                 </div>
             </div>
@@ -676,7 +677,8 @@
     <div id="adminPinModal" class="fixed inset-0 bg-black/85 z-50 hidden items-center justify-center p-4">
         <div class="bg-slate-900 text-white rounded-3xl max-w-xs w-full p-5 space-y-3 border-2 border-purple-500">
             <h3 class="text-sm font-black text-amber-400 text-center">🔒 دخول المالك فقط</h3>
-            <input type="password" id="adminPinInput" placeholder="••••" dir="ltr" class="w-full p-3 rounded-xl bg-black border border-slate-700 text-center font-black tracking-widest">
+            <input type="email" id="adminEmailInput" placeholder="البريد الإلكتروني" dir="ltr" autocomplete="username" class="w-full p-3 rounded-xl bg-black border border-slate-700 text-center font-bold text-xs">
+            <input type="password" id="adminPinInput" placeholder="كلمة السر" dir="ltr" autocomplete="current-password" class="w-full p-3 rounded-xl bg-black border border-slate-700 text-center font-black tracking-widest">
             <div class="flex gap-2">
                 <button onclick="verifyAdmin()" class="flex-1 bg-purple-600 py-2.5 rounded-xl text-xs font-black">دخول</button>
                 <button onclick="closeModal('adminPinModal')" class="bg-slate-800 px-4 py-2.5 rounded-xl text-xs font-bold">إلغاء</button>
@@ -686,8 +688,8 @@
 
     <div id="changePinModal" class="fixed inset-0 bg-black/85 z-50 hidden items-center justify-center p-4">
         <div class="bg-slate-900 text-white rounded-3xl max-w-xs w-full p-5 space-y-3 border-2 border-amber-500">
-            <h3 class="text-sm font-black text-amber-400 text-center">🔑 تغيير الرقم السري للإدارة</h3>
-            <input type="password" id="newAdminPinInput" placeholder="أدخل الرقم السري الجديد" dir="ltr" class="w-full p-3 rounded-xl bg-black border border-amber-500 text-center font-black tracking-widest">
+            <h3 class="text-sm font-black text-amber-400 text-center">🔑 تغيير كلمة سر الإدارة</h3>
+            <input type="password" id="newAdminPinInput" placeholder="كلمة السر الجديدة (6 أحرف على الأقل)" dir="ltr" class="w-full p-3 rounded-xl bg-black border border-amber-500 text-center font-black tracking-widest">
             <div class="flex gap-2">
                 <button onclick="saveNewAdminPin()" class="flex-1 bg-emerald-600 py-2.5 rounded-xl text-xs font-black">حفظ ✓</button>
                 <button onclick="closeModal('changePinModal')" class="bg-slate-800 px-4 py-2.5 rounded-xl text-xs font-bold">إلغاء</button>
@@ -742,6 +744,7 @@
         const firebaseConfig = { databaseURL: "https://sanya-cycle-default-rtdb.europe-west1.firebasedatabase.app" };
         firebase.initializeApp(firebaseConfig);
         const db = firebase.database();
+        const auth = firebase.auth();
 
         window.onerror = function(msg, src, line) {
             try { db.ref('system_logs').push({ msg: String(msg), line: line, time: new Date().toISOString() }); } catch(e) {}
@@ -806,6 +809,7 @@
             reviews: { "R1": { name: "أ. حسن", route: "المنطقة الرابعة", captainName: "كابتن إسلام الساداتي", stars: 5, text: "كود استلام المحل خلى المطعم يجهز طلبي فوراً!" } }
         };
 
+        DEFAULT_DATA.private = {};
         let state = JSON.parse(JSON.stringify(DEFAULT_DATA));
         let cart = [], activeStore = null, searchCatFilter = 'all', pharmFilter = 'all';
         let adminUnlocked = false, pendingOrderId = null, rxImageBase64 = null, admMenuImgBase64 = null;
@@ -834,11 +838,7 @@
                     if (key === 'captains') applyRoleUI();
                 });
             });
-            db.ref('system_logs').limitToLast(10).on('value', snap => {
-                const logs = snap.val();
-                const el = document.getElementById('robotLogsSummary');
-                if (el) el.innerText = logs ? `⚠️ رصد المراقب الصامت (${Object.keys(logs).length}) ملاحظة برمجية جاهزة لتحليل الروبوت.` : `✅ المراقب الصامت: لا توجد أي أعطال برمجية مسجلة اليوم.`;
-            });
+            // سجل الأخطاء بقى للإدارة بس — بيتفتح بعد تسجيل الدخول جوه attachAdminOnlyListeners
         }
 
         // ================= 4. قفل الأدوار والتنقل =================
@@ -1214,32 +1214,56 @@
         let lClicks = 0, lTimer;
         document.getElementById('secretLogoTrigger').addEventListener('click', () => {
             lClicks++; clearTimeout(lTimer);
-            if (lClicks >= 5) { lClicks = 0; if (adminUnlocked) switchView('admin'); else { document.getElementById('adminPinInput').value = ''; openModal('adminPinModal'); } }
+            if (lClicks >= 5) { lClicks = 0; if (adminUnlocked) switchView('admin'); else { document.getElementById('adminPinInput').value = ''; const em = document.getElementById('adminEmailInput'); if (em && auth.currentUser) em.value = auth.currentUser.email || ''; openModal('adminPinModal'); } }
             else lTimer = setTimeout(() => lClicks = 0, 1500);
         });
+        // ===== دخول الإدارة ببريد وكلمة سر (Firebase Authentication) =====
+        let adminListenersAttached = false;
+        function attachAdminOnlyListeners() {
+            if (adminListenersAttached) return;
+            adminListenersAttached = true;
+            db.ref('private').on('value', snap => { state.private = snap.val() || {}; }, () => {});
+            db.ref('system_logs').limitToLast(10).on('value', snap => {
+                const logs = snap.val();
+                const el = document.getElementById('robotLogsSummary');
+                if (el) el.innerText = logs ? `⚠️ رصد المراقب الصامت (${Object.keys(logs).length}) ملاحظة برمجية جاهزة لتحليل الروبوت.` : `✅ المراقب الصامت: لا توجد أي أعطال برمجية مسجلة اليوم.`;
+            }, () => {});
+        }
+        function unlockAdminUI() {
+            adminUnlocked = true;
+            document.getElementById('headerAdminBtn').classList.remove('hidden');
+            attachAdminOnlyListeners();
+        }
         function verifyAdmin() {
-            const entered = document.getElementById('adminPinInput').value.trim();
-            db.ref('settings/adminPin').once('value', snap => {
-                const storedPin = snap.exists() ? String(snap.val()) : atob("MjAyNg==");
-                if (entered === storedPin) {
-                    adminUnlocked = true; document.getElementById('headerAdminBtn').classList.remove('hidden');
-                    closeModal('adminPinModal'); switchView('admin'); showToast("🔓 أهلاً بك في SanyaCycle Portal");
-                } else showToast("❌ الرقم السري غير صحيح", "", "❌");
+            const email = (document.getElementById('adminEmailInput').value || '').trim();
+            const pass = document.getElementById('adminPinInput').value || '';
+            if (!email || !pass) return showToast("⚠️ اكتب البريد وكلمة السر", "", "⚠️");
+            auth.signInWithEmailAndPassword(email, pass).then(() => {
+                unlockAdminUI();
+                closeModal('adminPinModal'); switchView('admin'); showToast("🔓 أهلاً بك في لوحة الإدارة");
+            }).catch(err => {
+                const code = (err && err.code) || '';
+                if (code.indexOf('wrong-password') > -1 || code.indexOf('invalid-credential') > -1 || code.indexOf('user-not-found') > -1 || code.indexOf('invalid-email') > -1) showToast("❌ البريد أو كلمة السر غير صحيحة", "", "❌");
+                else if (code.indexOf('too-many-requests') > -1) showToast("⚠️ محاولات كثيرة، استنى شوية وحاول تاني", "", "⚠️");
+                else if (code.indexOf('operation-not-allowed') > -1) showToast("⚠️ تسجيل الدخول بالبريد مش مفعّل في Firebase", "", "⚠️");
+                else showToast("❌ تعذر الدخول: " + code, "", "❌");
             });
         }
         function saveNewAdminPin() {
             const p = document.getElementById('newAdminPinInput').value.trim();
-            if (p.length >= 4) {
-                db.ref('settings/adminPin').set(p).then(() => { document.getElementById('newAdminPinInput').value = ''; closeModal('changePinModal'); showToast("✅ تم تحديث الرقم السري بنجاح"); });
-            } else showToast("⚠️ يجب أن يكون 4 أرقام على الأقل", "", "⚠️");
+            if (p.length < 6) return showToast("⚠️ كلمة السر 6 أحرف على الأقل", "", "⚠️");
+            if (!auth.currentUser) return showToast("⚠️ سجّل الدخول الأول", "", "⚠️");
+            auth.currentUser.updatePassword(p).then(() => { document.getElementById('newAdminPinInput').value = ''; closeModal('changePinModal'); showToast("✅ تم تحديث كلمة السر بنجاح"); })
+                .catch(() => showToast("⚠️ سجّل الخروج وادخل تاني وبعدين غيّر كلمة السر", "", "⚠️"));
         }
-        function lockAdmin() { adminUnlocked = false; document.getElementById('headerAdminBtn').classList.add('hidden'); switchView(isRiderDevice() ? 'captain' : 'client'); }
+        function lockAdmin() { adminUnlocked = false; document.getElementById('headerAdminBtn').classList.add('hidden'); auth.signOut(); switchView(isRiderDevice() ? 'captain' : 'client'); }
+        auth.onAuthStateChanged(u => { if (u) unlockAdminUI(); });
 
         // أرشفة احتياطية لـ Google Sheets + نسخ الكود لـ GitHub
         function pushBackupToGoogleSheet() {
             const url = document.getElementById('admSheetBackupUrl').value.trim();
             if (!url) return;
-            fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(state) })
+            fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(Object.assign({}, state, { private: undefined })) })
                 .then(() => showToast("🚀 تم إرسال نسخة احتياطية لشيت جوجل!"));
         }
         function pullBackupFromGoogleSheet() {
@@ -1258,11 +1282,11 @@
         function saveGeminiKeyFB() {
             const k = document.getElementById('admGeminiKey').value.trim();
             if (!k) return;
-            db.ref('settings/geminiApiKey').set(k).then(() => showToast("✅ تم حفظ مفتاح الذكاء الاصطناعي!"));
+            db.ref('private/geminiApiKey').set(k).then(() => showToast("✅ تم حفظ مفتاح الذكاء الاصطناعي!"));
         }
 
         async function runDeepAiRobotAnalysis() {
-            const apiKey = state.settings.geminiApiKey || document.getElementById('admGeminiKey').value.trim();
+            const apiKey = (state.private && state.private.geminiApiKey) || document.getElementById('admGeminiKey').value.trim();
             if (!apiKey) { showToast("⚠️ أدخل مفتاح Gemini API أولاً (مجاني من Google AI Studio)", "", "⚠️"); return; }
 
             const btn = document.getElementById('btnRunAiRobot');
