@@ -741,7 +741,15 @@
 
     <script>
         // ================= 1. تهيئة Firebase + PWA + المراقب الصامت =================
-        const firebaseConfig = { databaseURL: "https://sanya-cycle-default-rtdb.europe-west1.firebasedatabase.app" };
+        const firebaseConfig = {
+            apiKey: "AIzaSyDg8MNJd9N-y_JOFf40R0uHyzkGzUo9J9o",
+            authDomain: "sanya-cycle.firebaseapp.com",
+            databaseURL: "https://sanya-cycle-default-rtdb.europe-west1.firebasedatabase.app",
+            projectId: "sanya-cycle",
+            storageBucket: "sanya-cycle.firebasestorage.app",
+            messagingSenderId: "55129154730",
+            appId: "1:55129154730:web:9b98c95033ddb03ee61cd3"
+        };
         firebase.initializeApp(firebaseConfig);
         const db = firebase.database();
         const auth = firebase.auth();
