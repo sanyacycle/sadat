@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>صاروخ المدينة | توصيل طلبات مدينة السادات</title>
     <meta name="description" content="صاروخ المدينة أسرع تطبيق توصيل طلبات ونقل بضائع في مدينة السادات بالموتوسيكل والتريسيكل. مطاعم، حلويات، صيدليات روشتات، هايبرات، وشحن بالـ GPS.">
-    <meta name="theme-color" content="#6d28d9">
+    <meta name="theme-color" content="#122448">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,7 +15,7 @@
     <link id="pwaManifestLink" rel="manifest" href="">
 
     <script src="https://cdn.tailwindcss.com"></script>
-    <script>tailwind.config = { darkMode: 'class' }</script>
+    <script>tailwind.config = { darkMode: 'class', theme: { extend: { colors: { purple: { 50: '#eef1f8', 100: '#dbe2f1', 200: '#b9c6e0', 300: '#8ea2c7', 400: '#7f93b8', 500: '#445c86', 600: '#2c4570', 700: '#223659', 800: '#1a2a45', 900: '#121e33', 950: '#0a1220' } } } } }</script>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 
@@ -26,10 +26,10 @@
 
     <style>
         body { font-family: 'Cairo', sans-serif; -webkit-tap-highlight-color: transparent; overflow-x: hidden; }
-        #cosmicSplashScreen { background: radial-gradient(circle at center, #1e1b4b 0%, #05070c 75%, #020306 100%); transition: opacity 0.6s ease-out, visibility 0.6s ease-out; }
+        #cosmicSplashScreen { background: radial-gradient(circle at center, #122448 0%, #05070c 75%, #020306 100%); transition: opacity 0.6s ease-out, visibility 0.6s ease-out; }
         .cosmic-logo-float { animation: floatPulse 2.4s ease-in-out infinite; }
         @keyframes floatPulse { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-6px) scale(1.04); } }
-        .laser-loader-bar { width: 0%; animation: fillLaser 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards; box-shadow: 0 0 15px #f59e0b, 0 0 30px #a855f7; }
+        .laser-loader-bar { width: 0%; animation: fillLaser 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards; box-shadow: 0 0 15px #f59e0b, 0 0 30px #3b5b96; }
         @keyframes fillLaser { 0% { width: 10%; } 100% { width: 100%; } }
         .radar-pulse { animation: pulse-ring 2s infinite; }
         @keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
@@ -50,7 +50,7 @@
         try { if (localStorage.getItem('sc_rider_session_v1')) document.documentElement.classList.add('rider-mode'); } catch (e) {}
     </script>
 </head>
-<body class="bg-[#f8f7fc] dark:bg-[#090d16] text-slate-900 dark:text-slate-100 min-h-screen pb-24 transition-colors duration-200">
+<body class="bg-[#f4f6fb] dark:bg-[#090d16] text-slate-900 dark:text-slate-100 min-h-screen pb-24 transition-colors duration-200">
 
     <!-- 0. شاشة البداية الفضائية -->
     <div id="cosmicSplashScreen" class="fixed inset-0 z-[200] flex flex-col items-center justify-center p-6 select-none">
@@ -59,7 +59,7 @@
         </div>
         <div class="text-center mt-3 space-y-1">
             <h1 class="text-3xl font-black bg-gradient-to-r from-amber-300 via-orange-400 to-purple-400 bg-clip-text text-transparent">صاروخ المدينة</h1>
-            <p class="text-xs font-black tracking-[0.25em] text-amber-400/90" dir="ltr">SAROKH AL MADINA</p>
+            <p class="text-[11px] font-black tracking-[0.2em] text-amber-400/90">مدينة السادات • المنوفية</p>
             <p class="text-[11px] text-slate-300 font-bold pt-1">توصيل بسرعة الصاروخ في مدينة السادات 🚀</p>
         </div>
         <div class="w-56 h-2.5 bg-slate-900 rounded-full p-0.5 border border-purple-500/40 mt-6 overflow-hidden">
@@ -124,7 +124,7 @@
 
             <!-- صفحة 1: الرئيسية -->
             <div id="cpage-home" class="page-fade space-y-5">
-                <div class="bg-gradient-to-br from-purple-700 via-indigo-700 to-purple-900 text-white rounded-3xl p-5 shadow-xl text-center space-y-2.5">
+                <div class="bg-gradient-to-br from-purple-700 via-purple-600 to-purple-900 text-white rounded-3xl p-5 shadow-xl text-center space-y-2.5">
                     <span class="inline-block bg-white/15 backdrop-blur px-3 py-0.5 rounded-full text-[11px] font-bold text-amber-200">توصيل لحد باب بيتك في مدينة السادات 🚀</span>
                     <h2 class="text-3xl font-black tracking-wide">صاروخ <span class="text-amber-400">المدينة</span></h2>
                     <p class="text-xs text-purple-100 font-semibold">مطاعم، حلويات، صيدليات وروشتات، هايبرات، وتوصيل موتوسيكل وتريسيكل</p>
@@ -766,7 +766,7 @@
             ['headerCosmicLogoImg', 'splashLogoImg'].forEach(id => { const el = document.getElementById(id); if (el) el.src = ICON_URL; });
             document.getElementById('appleTouchIconLink').href = ICON_URL;
             document.getElementById('faviconLink').href = ICON_URL;
-            const manifest = { name: "صاروخ المدينة - توصيل السادات", short_name: "صاروخ المدينة", start_url: "./", display: "standalone", background_color: "#05070c", theme_color: "#6d28d9", icons: [{ src: ICON_URL, sizes: "512x512", type: "image/svg+xml" }] };
+            const manifest = { name: "صاروخ المدينة - توصيل السادات", short_name: "صاروخ المدينة", start_url: "./", display: "standalone", background_color: "#05070c", theme_color: "#122448", icons: [{ src: ICON_URL, sizes: "512x512", type: "image/svg+xml" }] };
             document.getElementById('pwaManifestLink').href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' }));
         }
         window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredPrompt = e; });
