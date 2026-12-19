@@ -822,6 +822,7 @@
         };
 
         DEFAULT_DATA.private = {};
+        DEFAULT_DATA.captainsPrivate = {};
         let state = JSON.parse(JSON.stringify(DEFAULT_DATA));
         let cart = [], activeStore = null, searchCatFilter = 'all', pharmFilter = 'all';
         let adminUnlocked = false, pendingOrderId = null, rxImageBase64 = null, admMenuImgBase64 = null;
@@ -1124,7 +1125,7 @@
 
         function submitClientOrder(e) {
             e.preventDefault();
-            const num = Math.floor(500 + Math.random() * 499), id = "ORD-" + num;
+            const num = Math.floor(500 + Math.random() * 499), id = "ORD-" + Date.now().toString(36).toUpperCase() + "-" + Math.floor(100 + Math.random() * 899);
             const fee = Number(document.getElementById('checkoutFeeVal').innerText) || 30;
             const fromZ = document.getElementById('ordFromZone').value, toZ = document.getElementById('ordToZone').value;
             const zF = (state.sadatZones || {})[fromZ] || { lat: 30.3782, lon: 30.5185 }, zT = (state.sadatZones || {})[toZ] || { lat: 30.3820, lon: 30.5060 };
@@ -1163,12 +1164,16 @@
             const ph = document.getElementById('capPhoneIn').value.trim(), pin = document.getElementById('capPinIn').value.trim();
             const cap = Object.values(state.captains || {}).find(c => c.phone === ph);
             if (!cap) { showToast("❌ الرقم غير مسجل كطيار", "", "❌"); return; }
-            if (String(cap.pin) !== pin) { showToast("❌ كود التفعيل غير صحيح", "", "❌"); return; }
-            const prev = getRole(), cnt = (prev.captainId === cap.id ? (prev.loginCount || 0) : 0) + 1;
-            saveRiderSession(cap);
-            setRole({ role: 'captain', captainId: cap.id, loginCount: cnt, loggedInNow: true });
-            switchView('captain');
-            showToast(`🎉 أهلاً بك يا ${cap.name}!`, "الجهاز اتقفل على صفحتك، وهتفتح عليها على طول ⚡");
+            const finishLogin = () => {
+                const prev = getRole(), cnt = (prev.captainId === cap.id ? (prev.loginCount || 0) : 0) + 1;
+                saveRiderSession(cap);
+                setRole({ role: 'captain', captainId: cap.id, loginCount: cnt, loggedInNow: true });
+                switchView('captain');
+                showToast(`🎉 أهلاً بك يا ${cap.name}!`, "الجهاز اتقفل على صفحتك، وهتفتح عليها على طول ⚡");
+            };
+            // التحقق من الكود بقاعدة البيانات: الكتابة تنجح بس لو الكود مطابق للكود المخزّن في العقدة المحمية
+            db.ref('captain_login/' + cap.id).set({ pin: pin, ts: Date.now() }).then(finishLogin)
+                .catch(() => { if (String(cap.pin) === pin) finishLogin(); else showToast("❌ كود التفعيل غير صحيح", "", "❌"); });
         }
         function logoutCaptain() {
             clearRiderSession();
@@ -1236,6 +1241,7 @@
             if (adminListenersAttached) return;
             adminListenersAttached = true;
             db.ref('private').on('value', snap => { state.private = snap.val() || {}; }, () => {});
+            db.ref('captains_private').on('value', snap => { state.captainsPrivate = snap.val() || {}; renderAll(); }, () => {});
             db.ref('system_logs').limitToLast(10).on('value', snap => {
                 const logs = snap.val();
                 const el = document.getElementById('robotLogsSummary');
@@ -1430,7 +1436,7 @@
             const pin = document.getElementById('newCapPin').value.trim() || String(Math.floor(1000 + Math.random() * 8999));
             const nationalId = document.getElementById('newCapNat').value.trim() || "—", vehicle = document.getElementById('newCapVeh').value;
             const id = "CAP" + Math.floor(100 + Math.random() * 899);
-            db.ref('captains/' + id).set({ id, name, phone, pin, nationalId, vehicle, customRate: state.settings.prepaidComm, balance: 100, totalPaid: 100, totalDeducted: 0, postpaidDue: 0, unpaidCount: 0, plan: "fixed", currentZone: Object.keys(state.sadatZones)[0] || "السوق", lat: 30.3782, lon: 30.5185, lastLog: "تم التفعيل برصيد 100ج" }).then(() => {
+            db.ref('captains_private/' + id).set({ pin: String(pin), nationalId }).then(() => db.ref('captains/' + id).set({ id, name, phone, vehicle, customRate: state.settings.prepaidComm, balance: 100, totalPaid: 100, totalDeducted: 0, postpaidDue: 0, unpaidCount: 0, plan: "fixed", currentZone: Object.keys(state.sadatZones)[0] || "السوق", lat: 30.3782, lon: 30.5185, lastLog: "تم التفعيل برصيد 100ج" })).then(() => {
                 e.target.reset(); showToast(`✅ تم تسجيل ${name} بكود ${pin}`);
                 window.open(`https://wa.me/${phone.replace(/^0/, '20')}?text=${encodeURIComponent(`أهلاً بك يا ${name} في صاروخ المدينة 🛵\nرابط التطبيق: https://sanyacycle.github.io/sadat/\nرقمك: ${phone}\n🔑 كود الدخول الثابت: *${pin}*`)}`, '_blank');
             });
@@ -1438,13 +1444,16 @@
         function loadCapToEdit(id) {
             const c = (state.captains || {})[id]; if (!c) return;
             document.getElementById('editCapVeh').value = c.vehicle || 'موتوسيكل';
-            document.getElementById('editCapPin').value = c.pin || '';
+            document.getElementById('editCapPin').value = ((state.captainsPrivate || {})[id] || {}).pin || '';
             document.getElementById('editCapRate').value = c.customRate || state.settings.prepaidComm;
             document.getElementById('editCapBal').value = c.balance || 0;
         }
         function saveCapEditFB() {
             const id = document.getElementById('editCapSel').value; if (!id) return;
-            db.ref('captains/' + id).update({ vehicle: document.getElementById('editCapVeh').value, pin: document.getElementById('editCapPin').value.trim(), customRate: Number(document.getElementById('editCapRate').value) || 20, balance: Number(document.getElementById('editCapBal').value) || 0 }).then(() => showToast("✅ تم حفظ تعديلات الطيار لحظياً!"));
+            const newPin = document.getElementById('editCapPin').value.trim();
+            const pinStep = newPin ? db.ref('captains_private/' + id + '/pin').set(newPin) : Promise.resolve();
+            pinStep.then(() => db.ref('captains/' + id).update({ vehicle: document.getElementById('editCapVeh').value, customRate: Number(document.getElementById('editCapRate').value) || 20, balance: Number(document.getElementById('editCapBal').value) || 0 }))
+                .then(() => showToast("✅ تم حفظ تعديلات الطيار لحظياً!"));
         }
         function quickRechargeEditCap() {
             const id = document.getElementById('editCapSel').value, c = (state.captains || {})[id]; if (!c) return;
@@ -1521,7 +1530,7 @@
                 document.getElementById('capVodaVal').innerText = state.settings.vodafoneCashNumber;
                 document.getElementById('capPreRateLbl').innerText = cap.customRate || state.settings.prepaidComm;
                 document.getElementById('capPostRateLbl').innerText = state.settings.postpaidComm;
-                document.getElementById('capAccountInfo').innerHTML = `<div>الاسم: <b>${cap.name}</b> • الموبايل: <b dir="ltr">${cap.phone}</b> • الكود: <b class="text-amber-400">${cap.pin}</b></div>`;
+                document.getElementById('capAccountInfo').innerHTML = `<div>الاسم: <b>${cap.name}</b> • الموبايل: <b dir="ltr">${cap.phone}</b></div>`;
 
                 const custody = ordersArr.filter(o => o.captainId === cap.id && o.status === 'جاري التوصيل');
                 document.getElementById('capCustodySection').innerHTML = custody.map(o => `
@@ -1624,7 +1633,7 @@
                 renderAdminMenuPreview();
 
                 const eSel = document.getElementById('editCapSel'), prevE = eSel.value;
-                eSel.innerHTML = capsArr.map(c => `<option value="${c.id}">${c.name} (${c.phone}) — كود:${c.pin}</option>`).join('');
+                eSel.innerHTML = capsArr.map(c => `<option value="${c.id}">${c.name} (${c.phone}) — كود:${((state.captainsPrivate || {})[c.id] || {}).pin || '••••'}</option>`).join('');
                 if (prevE && state.captains[prevE]) eSel.value = prevE;
                 loadCapToEdit(eSel.value);
 
