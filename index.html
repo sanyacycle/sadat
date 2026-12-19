@@ -913,6 +913,7 @@
         function closeModal(id) { const m = document.getElementById(id); m.classList.add('hidden'); m.classList.remove('flex'); }
 
         function switchView(v) {
+            if (v === 'admin' && !adminUnlocked) v = 'client';
             ['client', 'captain', 'admin'].forEach(x => document.getElementById('view-' + x).classList.toggle('hidden', x !== v));
             document.getElementById('clientBottomNav').classList.toggle('hidden', v !== 'client');
             const r = getRole(), session = getRiderSession();
@@ -1241,7 +1242,16 @@
                 if (el) el.innerText = logs ? `⚠️ رصد المراقب الصامت (${Object.keys(logs).length}) ملاحظة برمجية جاهزة لتحليل الروبوت.` : `✅ المراقب الصامت: لا توجد أي أعطال برمجية مسجلة اليوم.`;
             }, () => {});
         }
+        // ===== قفل الإدارة على حساب المالك بس (Firebase Auth UID) =====
+        const ADMIN_UID = 'oUcqnYIDwHSFmVBAkBTAQn9ib0u1';
+        function isAdminUser(u) { return Boolean(u && u.uid === ADMIN_UID); }
+        function lockAdminUI() {
+            adminUnlocked = false;
+            const b = document.getElementById('headerAdminBtn');
+            if (b) b.classList.add('hidden');
+        }
         function unlockAdminUI() {
+            if (!isAdminUser(auth.currentUser)) { lockAdminUI(); return; }
             adminUnlocked = true;
             document.getElementById('headerAdminBtn').classList.remove('hidden');
             attachAdminOnlyListeners();
@@ -1251,6 +1261,7 @@
             const pass = document.getElementById('adminPinInput').value || '';
             if (!email || !pass) return showToast("⚠️ اكتب البريد وكلمة السر", "", "⚠️");
             auth.signInWithEmailAndPassword(email, pass).then(() => {
+                if (!isAdminUser(auth.currentUser)) { lockAdminUI(); closeModal('adminPinModal'); showToast("❌ الحساب ده مش حساب الإدارة", "", "❌"); return; }
                 unlockAdminUI();
                 closeModal('adminPinModal'); switchView('admin'); showToast("🔓 أهلاً بك في لوحة الإدارة");
             }).catch(err => {
@@ -1269,7 +1280,7 @@
                 .catch(() => showToast("⚠️ سجّل الخروج وادخل تاني وبعدين غيّر كلمة السر", "", "⚠️"));
         }
         function lockAdmin() { adminUnlocked = false; document.getElementById('headerAdminBtn').classList.add('hidden'); auth.signOut(); switchView(isRiderDevice() ? 'captain' : 'client'); }
-        auth.onAuthStateChanged(u => { if (u) unlockAdminUI(); });
+        auth.onAuthStateChanged(u => { if (isAdminUser(u)) unlockAdminUI(); else lockAdminUI(); });
 
         // أرشفة احتياطية لـ Google Sheets + نسخ الكود لـ GitHub
         function pushBackupToGoogleSheet() {
