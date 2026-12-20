@@ -1361,7 +1361,7 @@
                 .catch(() => showToast("⚠️ سجّل الخروج وادخل تاني وبعدين غيّر كلمة السر", "", "⚠️"));
         }
         function lockAdmin() { adminUnlocked = false; document.getElementById('headerAdminBtn').classList.add('hidden'); auth.signOut(); switchView(isRiderDevice() ? 'captain' : 'client'); }
-        auth.onAuthStateChanged(u => { if (isAdminUser(u)) unlockAdminUI(); else lockAdminUI(); });
+        auth.onAuthStateChanged(u => { if (!u) anonAuthPromise = null; if (isAdminUser(u)) unlockAdminUI(); else lockAdminUI(); });
 
         // أرشفة احتياطية لـ Google Sheets + نسخ الكود لـ GitHub
         function pushBackupToGoogleSheet() {
