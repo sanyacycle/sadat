@@ -345,6 +345,7 @@
                     <div class="w-14 h-14 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center text-3xl mx-auto">🛵</div>
                     <h2 class="text-xl font-black text-amber-400">دخول طيارين صاروخ المدينة</h2>
                     <p class="text-xs text-slate-400">أدخل رقم موبايلك وكود التفعيل الثابت. <b class="text-emerald-400">(دخول مرة واحدة، وبعدها بيفتح على صفحتك على طول!)</b></p>
+                    <p class="text-[11px] text-amber-300 font-bold">لو كنت داخل على الجهاز ده قبل كده: اكتب رقمك وكودك مرة أخيرة بس. ده تحديث أمان، وبعدها الجهاز هيفضل فاتح على صفحتك لوحده ومش هيسألك تاني.</p>
                 </div>
                 <form onsubmit="handleCaptainLogin(event)" class="space-y-3">
                     <input type="tel" id="capPhoneIn" required placeholder="رقم الموبايل (010xxxxxxxx)" dir="ltr" class="w-full p-3 rounded-xl bg-black border border-slate-700 text-center font-black text-sm">
@@ -826,6 +827,30 @@
         let state = JSON.parse(JSON.stringify(DEFAULT_DATA));
         let cart = [], activeStore = null, searchCatFilter = 'all', pharmFilter = 'all';
         let adminUnlocked = false, pendingOrderId = null, rxImageBase64 = null, admMenuImgBase64 = null;
+
+        // ===== خصوصية الطلبات: بيانات العميل الحساسة في عقدة مقفولة orders_private =====
+        state.orderPrivate = state.orderPrivate || {};
+        const MY_ORDERS_KEY = 'sc_my_orders_v1';
+        const requestedPrivate = {};
+        function myOrders() { try { return JSON.parse(localStorage.getItem(MY_ORDERS_KEY) || '{}'); } catch (e) { return {}; } }
+        function saveMyOrder(id, obj) { try { const m = myOrders(); m[id] = Object.assign({ at: Date.now() }, obj); localStorage.setItem(MY_ORDERS_KEY, JSON.stringify(m)); } catch (e) {} }
+        function myOrder(id) { return myOrders()[id] || null; }
+        function privOf(orderId) { return (state.orderPrivate || {})[orderId] || {}; }
+        // إحداثيات الحي من قائمة الأماكن العامة (مش إحداثيات العميل) — بتستخدم في الرادار قبل الاستلام
+        function zoneCoords(zName) {
+            const z = (state.sadatZones || {})[zName];
+            if (z && typeof z.lat === 'number' && typeof z.lon === 'number') return { lat: z.lat, lon: z.lon };
+            return { lat: 30.3782, lon: 30.5185 };
+        }
+        function loadOrderPrivate(ids) {
+            (ids || []).forEach(id => {
+                if (!id || (state.orderPrivate || {})[id] || requestedPrivate[id]) return;
+                requestedPrivate[id] = true;
+                db.ref('orders_private/' + id).once('value').then(snap => {
+                    if (snap.exists()) { state.orderPrivate[id] = snap.val(); renderAll(); }
+                }).catch(() => {});
+            });
+        }
         let lastOrderCount = 0;
 
         // ================= 3. المزامنة اللحظية مع Firebase =================
@@ -1129,27 +1154,40 @@
             const fee = Number(document.getElementById('checkoutFeeVal').innerText) || 30;
             const fromZ = document.getElementById('ordFromZone').value, toZ = document.getElementById('ordToZone').value;
             const zF = (state.sadatZones || {})[fromZ] || { lat: 30.3782, lon: 30.5185 }, zT = (state.sadatZones || {})[toZ] || { lat: 30.3820, lon: 30.5060 };
+            const clientName = document.getElementById('ordClientName').value.trim();
+            const clientPhone = document.getElementById('ordClientPhone').value.trim();
+            const fromDetail = document.getElementById('ordFromDetail').value.trim();
+            const toDetail = document.getElementById('ordToDetail').value.trim();
+            const doorPin = String(Math.floor(1000 + Math.random() * 9000));
+            const createdAt = Date.now();
             const order = {
-                id, storeCode: "SC-" + num, pin: String(Math.floor(1000 + Math.random() * 9000)),
+                id, storeCode: "SC-" + num,
                 storeWA: activeStore?.whatsapp || state.settings.ownerWhatsapp,
-                client: document.getElementById('ordClientName').value.trim(), phone: document.getElementById('ordClientPhone').value.trim(),
+                pickupLabel: activeStore ? activeStore.name : 'استلام من العميل',
                 vehicle: document.querySelector('input[name="ordVehicle"]:checked').value, pay: document.querySelector('input[name="ordPay"]:checked').value,
-                from: fromZ, fromDetail: document.getElementById('ordFromDetail').value.trim(),
-                to: toZ, toDetail: document.getElementById('ordToDetail').value.trim(),
-                desc: document.getElementById('ordDesc').value.trim(), rxImg: rxImageBase64 || null, fee, status: "متاح", captainId: null,
-                pickupLat: zF.lat, pickupLon: zF.lon, dropoffLat: zT.lat, dropoffLon: zT.lon, createdAt: Date.now()
+                from: fromZ, to: toZ,
+                desc: document.getElementById('ordDesc').value.trim(), fee, status: "متاح", captainId: null,
+                createdAt
             };
-            db.ref('orders/' + id).set(order).then(() => {
-                cart = []; rxImageBase64 = null; updateCartUI(); document.getElementById('checkoutForm').reset();
-                if (!adminUnlocked) setRole({ role: 'client' });
-                showToast(`🚀 تم إرسال طلبك!`, `كود المحل: #${order.storeCode} • كود الباب: ${order.pin}`);
-                goClientTab('account');
-            });
+            const orderPriv = { client: clientName, phone: clientPhone, fromDetail: fromDetail, toDetail: toDetail, pin: doorPin, rxImg: rxImageBase64 || null,
+                pickupLat: zF.lat, pickupLon: zF.lon, dropoffLat: zT.lat, dropoffLon: zT.lon, createdAt: createdAt };
+            if (auth.currentUser) order.ownerUid = auth.currentUser.uid;
+            db.ref('orders/' + id).set(order)
+                .then(() => db.ref('orders_private/' + id).set(orderPriv))
+                .then(() => {
+                    state.orderPrivate[id] = orderPriv;
+                    saveMyOrder(id, { pin: doorPin, toDetail: toDetail, fromDetail: fromDetail, client: clientName, storeCode: order.storeCode });
+                    cart = []; rxImageBase64 = null; updateCartUI(); document.getElementById('checkoutForm').reset();
+                    if (!adminUnlocked) setRole({ role: 'client' });
+                    showToast(`🚀 تم إرسال طلبك!`, `كود المحل: #${order.storeCode} • كود الباب: ${doorPin}`);
+                    goClientTab('account');
+                })
+                .catch(err => { showToast("⚠️ تعذر إرسال الطلب", String((err && err.message) || err), "⚠️"); });
         }
         function sendOrderToStoreWA(id) {
             const o = state.orders[id]; if (!o) return;
             const ph = (o.storeWA || state.settings.ownerWhatsapp).replace(/^0/, '20');
-            window.open(`https://wa.me/${ph}?text=${encodeURIComponent(`🛍️ *طلب جديد من صاروخ المدينة*\n🔑 كود المحل: #${o.storeCode}\n👤 العميل: ${o.client} (${o.to})\n📦 الطلب: ${o.desc}\n💳 الدفع: ${o.pay}`)}`, '_blank');
+            window.open(`https://wa.me/${ph}?text=${encodeURIComponent(`🛍️ *طلب جديد من صاروخ المدينة*\n🔑 كود المحل: #${o.storeCode}\n👤 العميل: ${(privOf(o.id).client || (myOrder(o.id) || {}).client || 'عميل')} (${o.to})\n📦 الطلب: ${o.desc}\n💳 الدفع: ${o.pay}`)}`, '_blank');
         }
         function submitReview(e) {
             e.preventDefault();
@@ -1159,6 +1197,35 @@
         }
 
         // ================= 6. منطق الطيارين (تثبيت الجهاز على صفحة الطيار من أول دخول) =================
+        // ===== دخول الطيار: الجهاز بيدخل بحساب فايربيز مجهول، وبيرتبط بكود الطيار مرة واحدة ويفضل داخل =====
+        let anonAuthPromise = null;
+        function ensureAnonAuth() {
+            if (auth.currentUser) return Promise.resolve(auth.currentUser);
+            if (!anonAuthPromise) {
+                anonAuthPromise = auth.signInAnonymously().then(cr => cr.user).catch(err => { anonAuthPromise = null; throw err; });
+            }
+            return anonAuthPromise;
+        }
+        function capPair(cap, pin) {
+            return ensureAnonAuth().then(u => db.ref('captain_auth/' + u.uid).set({ captainId: cap.id, pin: String(pin), ts: Date.now() }).then(() => u));
+        }
+        function capPairing() {
+            return ensureAnonAuth()
+                .then(u => db.ref('captain_auth/' + u.uid + '/captainId').once('value'))
+                .then(snap => (snap && snap.exists()) ? snap.val() : null);
+        }
+        function verifyDevicePairing() {
+            const sess = getRiderSession();
+            if (!sess || !sess.captainId) return;
+            capPairing().then(capId => {
+                if (capId === sess.captainId) return;
+                clearRiderSession();
+                state.orderPrivate = {};
+                try { localStorage.removeItem('sc_role_v4'); } catch (e) {}
+                switchView('captain');
+                showToast("🔑 فعّل الجهاز تاني", "اكتب رقمك وكودك مرة واحدة وهيفضل داخل", "🔑");
+            }).catch(() => {});
+        }
         function handleCaptainLogin(e) {
             e.preventDefault();
             const ph = document.getElementById('capPhoneIn').value.trim(), pin = document.getElementById('capPinIn').value.trim();
@@ -1171,11 +1238,17 @@
                 switchView('captain');
                 showToast(`🎉 أهلاً بك يا ${cap.name}!`, "الجهاز اتقفل على صفحتك، وهتفتح عليها على طول ⚡");
             };
-            // التحقق من الكود بقاعدة البيانات: الكتابة تنجح بس لو الكود مطابق للكود المخزّن في العقدة المحمية
-            db.ref('captain_login/' + cap.id).set({ pin: pin, ts: Date.now() }).then(finishLogin)
-                .catch(() => { if (String(cap.pin) === pin) finishLogin(); else showToast("❌ كود التفعيل غير صحيح", "", "❌"); });
+            // الربط مرة واحدة على الجهاز: قاعدة البيانات بتتحقق من الكود، وبعد كده الجهاز بيفضل داخل
+            capPair(cap, pin).then(finishLogin).catch(err => {
+                const msg = String((err && err.message) || err);
+                if (msg.indexOf('permission_denied') > -1 || msg.indexOf('PERMISSION_DENIED') > -1) { showToast("❌ كود التفعيل غير صحيح", "", "❌"); return; }
+                showToast("⚠️ تعذر تفعيل الجهاز", "اتأكد من النت وحاول تاني", "⚠️");
+            });
         }
         function logoutCaptain() {
+            ensureAnonAuth().then(u => db.ref('captain_auth/' + u.uid).remove()).catch(() => {});
+            state.orderPrivate = {};
+            Object.keys(requestedPrivate).forEach(k => delete requestedPrivate[k]);
             clearRiderSession();
             setRole({ role: 'captain', captainId: getRole().captainId, loginCount: 0, loggedInNow: false });
             document.getElementById('capWorkspace').classList.add('hidden');
@@ -1203,8 +1276,8 @@
             const comm = Number((o.fee * rate / 100).toFixed(1));
             if (cap.plan === 'fixed' && cap.balance < comm) { showToast("⚠️ رصيد مسطرتك لا يكفي، اشحن الباقة", "", "⚠️"); return; }
             pendingOrderId = orderId;
-            document.getElementById('trustContent').innerHTML = `<div>🔑 كود المحل: <b class="text-amber-400">#${o.storeCode}</b> (${o.client})</div><div>📦 ${o.desc} | 💳 ${o.pay}</div><div>📍 مِـن: ${o.from} (${o.fromDetail}) ⬅ إلـى: ${o.to} (${o.toDetail})</div><div>💰 التوصيل: ${o.fee}ج | الخصم: ${comm}ج | صافي جيبك: <b class="text-emerald-400">${(o.fee - comm).toFixed(1)}ج</b></div>`;
-            document.getElementById('trustCheck').checked = false; openModal('trustModal');
+            document.getElementById('trustContent').innerHTML = `<div>🔑 كود المحل: <b class="text-amber-400">#${o.storeCode}</b></div><div>📦 ${o.desc} | 💳 ${o.pay}</div><div>📍 مِـن: ${o.from}${o.pickupLabel ? ' (' + o.pickupLabel + ')' : ''} ⬅ إلـى: ${o.to}</div><div class="text-[11px] text-slate-400">عنوان العميل ورقم تليفونه وكود الباب بيظهروا بعد الاستلام</div><div>💰 التوصيل: ${o.fee}ج | الخصم: ${comm}ج | صافي جيبك: <b class="text-emerald-400">${(o.fee - comm).toFixed(1)}ج</b></div>`;
+             openModal('trustModal');
         }
         function confirmAcceptOrder() {
             if (!document.getElementById('trustCheck').checked) { showToast("⚠️ وافق على محضر الأمانة أولاً", "", "⚠️"); return; }
@@ -1213,13 +1286,14 @@
             const comm = Number((o.fee * rate / 100).toFixed(1));
             if (cap.plan === 'fixed') db.ref(`captains/${cap.id}`).update({ balance: Number((cap.balance - comm).toFixed(1)), totalDeducted: Number(((cap.totalDeducted || 0) + comm).toFixed(1)), lastLog: `تم خصم ${comm}ج من أوردر #${o.storeCode}` });
             else db.ref(`captains/${cap.id}`).update({ postpaidDue: Number(((cap.postpaidDue || 0) + comm).toFixed(1)), unpaidCount: (cap.unpaidCount || 0) + 1, lastLog: `تم تسجيل ${comm}ج مؤجل لأوردر #${o.storeCode}` });
-            db.ref(`orders/${o.id}`).update({ status: "جاري التوصيل", captainId: cap.id, captainName: cap.name, commission: comm, riderNet: Number((o.fee - comm).toFixed(1)) });
+            db.ref(`orders/${o.id}`).update({ status: "جاري التوصيل", captainId: cap.id, captainName: cap.name, commission: comm, riderNet: Number((o.fee - comm).toFixed(1)) }).then(() => loadOrderPrivate([o.id]));
             closeModal('trustModal'); showToast(`✅ تم استلام الأوردر #${o.storeCode}`);
         }
         function openClearance(id) { pendingOrderId = id; document.getElementById('clearPinInput').value = ''; openModal('clearanceModal'); }
         function confirmClearance(method) {
             const o = state.orders[pendingOrderId];
-            if (method === 'pin' && document.getElementById('clearPinInput').value.trim() !== o.pin) { showToast("❌ كود العميل غير صحيح", "", "❌"); return; }
+            const doorCode = String(privOf(o.id).pin || (myOrder(o.id) || {}).pin || '');
+            if (method === 'pin' && (!doorCode || document.getElementById('clearPinInput').value.trim() !== doorCode)) { showToast("❌ كود العميل غير صحيح", "", "❌"); return; }
             db.ref(`orders/${o.id}/status`).set("تم التوصيل");
             closeModal('clearanceModal'); showToast("🛡️ تم التسليم وإصدار براءة الذمة!");
         }
@@ -1242,6 +1316,7 @@
             adminListenersAttached = true;
             db.ref('private').on('value', snap => { state.private = snap.val() || {}; }, () => {});
             db.ref('captains_private').on('value', snap => { state.captainsPrivate = snap.val() || {}; renderAll(); }, () => {});
+            db.ref('orders_private').on('value', snap => { state.orderPrivate = snap.val() || {}; renderAll(); }, () => {});
             db.ref('system_logs').limitToLast(10).on('value', snap => {
                 const logs = snap.val();
                 const el = document.getElementById('robotLogsSummary');
@@ -1292,7 +1367,7 @@
         function pushBackupToGoogleSheet() {
             const url = document.getElementById('admSheetBackupUrl').value.trim();
             if (!url) return;
-            fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(Object.assign({}, state, { private: undefined })) })
+            fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(Object.assign({}, state, { private: undefined, orderPrivate: undefined, captainsPrivate: undefined })) })
                 .then(() => showToast("🚀 تم إرسال نسخة احتياطية لشيت جوجل!"));
         }
         function pullBackupFromGoogleSheet() {
@@ -1502,14 +1577,17 @@
             document.getElementById('homeStoresFeed').innerHTML = storesArr.map(buildStoreCard).join('');
             renderSearchFeed();
 
-            document.getElementById('clientOrdersList').innerHTML = ordersArr.slice(0, 10).map(o => `
+            if (auth.currentUser) loadOrderPrivate(ordersArr.filter(o => o.ownerUid && o.ownerUid === auth.currentUser.uid).slice(0, 10).map(o => o.id));
+            document.getElementById('clientOrdersList').innerHTML = ordersArr.slice(0, 10).map(o => {
+                const mine = myOrder(o.id) || privOf(o.id);
+                return `
                 <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-purple-100 dark:border-slate-800 space-y-2 text-xs">
-                    <div class="flex justify-between font-black"><span class="text-purple-700 dark:text-amber-400">#${o.storeCode} • ${o.fromDetail}</span><span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[10px]">${o.status}</span></div>
-                    <div class="text-slate-500">إلى: ${o.to} (${o.toDetail}) • ${o.fee} ج.م</div>
-                    <div class="grid grid-cols-2 gap-2 text-center"><div class="bg-slate-100 dark:bg-black p-1.5 rounded-xl font-black">كود المحل: #${o.storeCode}</div><div class="bg-slate-900 text-amber-400 p-1.5 rounded-xl font-black">كود الباب: ${o.pin}</div></div>
+                    <div class="flex justify-between font-black"><span class="text-purple-700 dark:text-amber-400">#${o.storeCode} • ${o.from}</span><span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[10px]">${o.status}</span></div>
+                    <div class="text-slate-500">إلى: ${o.to}${mine && mine.toDetail ? ' (' + mine.toDetail + ')' : ''} • ${o.fee} ج.م</div>
+                    ${mine && mine.pin ? `<div class="grid grid-cols-2 gap-2 text-center"><div class="bg-slate-100 dark:bg-black p-1.5 rounded-xl font-black">كود المحل: #${o.storeCode}</div><div class="bg-slate-900 text-amber-400 p-1.5 rounded-xl font-black">كود الباب: ${mine.pin}</div></div>` : `<div class="text-[10px] text-slate-400 text-center">كود الباب والعنوان بيظهروا لصاحب الطلب بس</div>`}
                     <button onclick="sendOrderToStoreWA('${o.id}')" class="w-full bg-emerald-600 text-white py-2 rounded-xl font-black"><i class="fa-brands fa-whatsapp ml-1"></i> إرسال الطلب لواتساب المحل</button>
-                </div>
-            `).join('') || `<p class="text-center text-xs text-slate-400">لا توجد طلبات حالياً</p>`;
+                </div>`;
+            }).join('') || `<p class="text-center text-xs text-slate-400">لا توجد طلبات حالياً</p>`;
 
             document.getElementById('revCaptainSelect').innerHTML = capsArr.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
             document.getElementById('publicReviewsWall').innerHTML = Object.values(state.reviews || {}).map(r => `<div class="bg-slate-50 dark:bg-black p-2.5 rounded-xl text-xs"><div class="flex justify-between font-black"><span>${r.name}</span><span>${'⭐'.repeat(r.stars || 5)}</span></div><p class="text-slate-600 dark:text-slate-300 mt-0.5">"${r.text}"</p></div>`).join('');
@@ -1533,25 +1611,30 @@
                 document.getElementById('capAccountInfo').innerHTML = `<div>الاسم: <b>${cap.name}</b> • الموبايل: <b dir="ltr">${cap.phone}</b></div>`;
 
                 const custody = ordersArr.filter(o => o.captainId === cap.id && o.status === 'جاري التوصيل');
-                document.getElementById('capCustodySection').innerHTML = custody.map(o => `
+                loadOrderPrivate(custody.map(o => o.id));
+                document.getElementById('capCustodySection').innerHTML = custody.map(o => {
+                    const f = Object.assign({}, o, privOf(o.id));
+                    return `
                     <div class="bg-amber-50 dark:bg-amber-950/30 border-2 border-amber-400 p-3.5 rounded-2xl space-y-2 text-xs">
-                        <div class="flex justify-between font-black"><span>بعهدتك: #${o.storeCode} (${o.client})</span><span class="text-emerald-600">${o.fee} ج</span></div>
-                        <div>مِـن: ${o.from} (${o.fromDetail}) ⬅ إلـى: ${o.to} (${o.toDetail})</div>
-                        ${o.rxImg ? `<img src="${o.rxImg}" class="w-24 h-24 rounded-xl object-cover border border-cyan-400">` : ''}
-                        <div>📞 <a href="tel:${o.phone}" class="underline font-black text-purple-600">${o.phone}</a></div>
+                        <div class="flex justify-between font-black"><span>بعهدتك: #${o.storeCode}${f.client ? ' (' + f.client + ')' : ''}</span><span class="text-emerald-600">${o.fee} ج</span></div>
+                        <div>مِـن: ${o.from}${f.fromDetail ? ' (' + f.fromDetail + ')' : ''} ⬅ إلـى: ${o.to}${f.toDetail ? ' (' + f.toDetail + ')' : ''}</div>
+                        ${f.rxImg ? `<img src="${f.rxImg}" class="w-24 h-24 rounded-xl object-cover border border-cyan-400">` : ''}
+                        ${f.phone ? `<div>📞 <a href="tel:${f.phone}" class="underline font-black text-purple-600">${f.phone}</a></div>` : `<div class="text-[11px] text-slate-400">جاري تحميل بيانات العميل...</div>`}
+                        ${f.pin ? `<div class="bg-slate-900 text-amber-400 p-1.5 rounded-xl font-black text-center">كود الباب: ${f.pin}</div>` : ''}
+                        ${(f.pickupLat || f.dropoffLat) ? `<div class="flex gap-1.5"><a href="https://www.google.com/maps/dir/?api=1&destination=${f.pickupLat},${f.pickupLon}" target="_blank" class="flex-1 bg-slate-200 dark:bg-slate-800 px-2 py-2 rounded-xl font-black text-center">📍 مكان الاستلام</a><a href="https://www.google.com/maps/dir/?api=1&destination=${f.dropoffLat},${f.dropoffLon}" target="_blank" class="flex-1 bg-slate-200 dark:bg-slate-800 px-2 py-2 rounded-xl font-black text-center">🏁 عنوان التسليم</a></div>` : ''}
                         <button onclick="openClearance('${o.id}')" class="w-full bg-emerald-600 text-white font-black py-2.5 rounded-xl">🛡️ تأكيد التسليم وإخلاء طرفي</button>
-                    </div>
-                `).join('');
+                    </div>`;
+                }).join('');
 
                 const vFilt = document.getElementById('capVehFilter')?.value || 'all', cQ = (document.getElementById('capSearchInput')?.value || '').toLowerCase();
                 const avail = ordersArr.filter(o => o.status === 'متاح' && (vFilt === 'all' || o.vehicle === vFilt) && (!cQ || o.from.toLowerCase().includes(cQ) || o.to.toLowerCase().includes(cQ) || o.desc.toLowerCase().includes(cQ)))
-                    .map(o => ({ ...o, dKm: calcDist(cap.lat || 30.3782, cap.lon || 30.5185, o.pickupLat || 30.3782, o.pickupLon || 30.5185) }))
+                    .map(o => { const zc = zoneCoords(o.from); return { ...o, dKm: calcDist(cap.lat || 30.3782, cap.lon || 30.5185, zc.lat, zc.lon), zoneLat: zc.lat, zoneLon: zc.lon }; })
                     .sort((a, b) => a.dKm - b.dKm);
 
                 const hb = document.getElementById('nearestHotspotBanner');
                 if (avail.length > 0) {
                     const n = avail[0];
-                    hb.innerHTML = `<div><span class="bg-emerald-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded">الأقرب بالـ GPS</span><div class="font-black text-amber-400 mt-1">#${n.storeCode} (${n.from}) — ${fmtDist(n.dKm)}</div></div><a href="https://www.google.com/maps/dir/?api=1&destination=${n.pickupLat},${n.pickupLon}" target="_blank" class="bg-amber-500 text-slate-950 font-black px-3 py-1.5 rounded-xl shrink-0">📍 الخريطة</a>`;
+                    hb.innerHTML = `<div><span class="bg-emerald-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded">الأقرب بالـ GPS</span><div class="font-black text-amber-400 mt-1">#${n.storeCode} (${n.from}) — ${fmtDist(n.dKm)}</div></div><a href="https://www.google.com/maps/dir/?api=1&destination=${n.zoneLat},${n.zoneLon}" target="_blank" class="bg-amber-500 text-slate-950 font-black px-3 py-1.5 rounded-xl shrink-0">📍 الخريطة</a>`;
                 } else hb.innerHTML = `<span>لا توجد طلبات متاحة حالياً بالرادار</span>`;
 
                 document.getElementById('capRadarList').innerHTML = avail.map(o => `
@@ -1560,14 +1643,14 @@
                             <span class="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-black px-2 py-0.5 rounded-lg">📍 ${fmtDist(o.dKm)}</span>
                             <span class="bg-amber-100 text-amber-900 font-black px-2 py-0.5 rounded-lg">#${o.storeCode} • ${o.fee} ج</span>
                         </div>
-                        <div class="font-bold">مِـن: ${o.from} (${o.fromDetail})</div>
-                        <div class="font-bold text-purple-600 dark:text-purple-400">إلـى: ${o.to} (${o.toDetail})</div>
+                        <div class="font-bold">مِـن: ${o.from}${o.pickupLabel ? ' (' + o.pickupLabel + ')' : ''}</div>
+                        <div class="font-bold text-purple-600 dark:text-purple-400">إلـى: ${o.to}</div>
                         <div class="text-slate-500">📦 ${o.desc} | 💳 ${o.pay}</div>
-                        ${o.rxImg ? `<img src="${o.rxImg}" class="w-20 h-20 rounded-xl object-cover border border-cyan-400">` : ''}
+                        <div class="text-[11px] text-slate-400">عنوان العميل ورقمه وكود الباب بيظهروا بعد الاستلام</div>
                         <div class="flex gap-1.5">
                             <button onclick="openTrustReceipt('${o.id}')" class="flex-1 bg-emerald-600 text-white font-black py-2.5 rounded-xl shadow">✅ قبول واستلام الكود</button>
-                            <a href="https://www.google.com/maps/dir/?api=1&destination=${o.pickupLat},${o.pickupLon}" target="_blank" class="bg-slate-200 dark:bg-slate-800 px-2.5 py-2.5 rounded-xl font-black">📍 مِـن</a>
-                            <a href="https://www.google.com/maps/dir/?api=1&destination=${o.dropoffLat || o.pickupLat},${o.dropoffLon || o.pickupLon}" target="_blank" class="bg-slate-200 dark:bg-slate-800 px-2.5 py-2.5 rounded-xl font-black">🏁 إلـى</a>
+                            <a href="https://www.google.com/maps/dir/?api=1&destination=${o.zoneLat},${o.zoneLon}" target="_blank" class="bg-slate-200 dark:bg-slate-800 px-2.5 py-2.5 rounded-xl font-black">📍 مِـن</a>
+                            <a href="https://www.google.com/maps/dir/?api=1&destination=${zoneCoords(o.to).lat},${zoneCoords(o.to).lon}" target="_blank" class="bg-slate-200 dark:bg-slate-800 px-2.5 py-2.5 rounded-xl font-black">🏁 إلـى</a>
                         </div>
                     </div>
                 `).join('') || `<p class="text-center text-xs text-slate-400 py-6">لا توجد طلبات متاحة حالياً</p>`;
@@ -1652,6 +1735,7 @@
             populateDropdowns();
             initFirebase();
             applyRoleUI();
+            ensureAnonAuth().then(() => verifyDevicePairing()).catch(() => {});
         };
     </script>
 
