@@ -870,6 +870,7 @@
                         db.ref(key).set(DEFAULT_DATA[key]);
                     }
                     if (key === 'captains') captainsLoaded = true;
+                    if (key === 'stores') migrateAllLegacyMenus();
                     populateDropdowns();
                     renderAll();
                     // بعد وصول بيانات الطيارين نأكد إن الجهاز المتثبت على طيار بيفتح على صفحته
@@ -1027,21 +1028,74 @@
             document.getElementById('searchStoresFeed').innerHTML = list.length ? list.map(buildStoreCard).join('') : `<p class="col-span-2 text-center text-xs text-slate-400 py-8">لا توجد محلات مطابقة</p>`;
         }
 
-        function openStoreMenu(id) {
-            const st = state.stores[id];
-            if (!st) return;
-            if (st.open === false) { showToast("⚠️ هذا المحل مغلق حالياً", "", "🔴"); return; }
-            activeStore = st; rxImageBase64 = null;
-            document.getElementById('menuStoreName').innerText = st.name;
-            document.getElementById('menuStoreSub').innerText = `📍 ${st.zone} • ${st.spec || ''}`;
-            document.getElementById('menuStoreStatus').innerText = "مفتوح 🟢";
-            document.getElementById('menuStoreStatus').className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700";
-            document.getElementById('rxBox').classList.toggle('hidden', st.cat !== 'pharmacy');
-            document.getElementById('rxPreviewWrap').classList.add('hidden');
-            document.getElementById('ordFromZone').value = st.zone;
-            document.getElementById('ordFromDetail').value = st.name;
+        // ===== منيو المحل: بيتحمّل وقت ما العميل يفتح المحل بس =====
+        // المنيو بقى في عقدة مستقلة menus/<storeId> بدل ما يكون جوه stores/<storeId>،
+        // عشان التطبيق مينزّلش منيوهات كل المحلات مع بعض أول ما يفتح.
+        const menuCache = {};   // stId -> آخر منيو متحمّل
+        const menuWatch = {};   // stId -> { ref, subs: [] }
 
-            document.getElementById('menuItemsList').innerHTML = (st.menu || []).map(item => `
+        function notifyMenuSubs(stId, items) {
+            const w = menuWatch[stId]; if (!w) return;
+            w.subs.slice().forEach(f => { try { f(items); } catch (e) {} });
+        }
+        function setStoreMenu(stId, items) {
+            menuCache[stId] = items;
+            if (state.stores[stId]) state.stores[stId].menu = items;
+        }
+        // نقل المنيو القديم من stores/<id>/menu لـ menus/<id> (مرة واحدة لكل محل، وبيحافظ على أي صنف)
+        const migratedMenus = {};
+        function migrateLegacyMenu(stId) {
+            if (migratedMenus[stId]) return Promise.resolve();
+            migratedMenus[stId] = true;
+            const st = state.stores[stId];
+            const legacy = (st && Array.isArray(st.menu)) ? st.menu.slice() : [];
+            if (!legacy.length) return Promise.resolve();
+            return db.ref('menus/' + stId).once('value').then(snap => {
+                const v = snap.val(), cur = Array.isArray(v) ? v : (v ? Object.values(v) : []);
+                const known = {}; cur.forEach(m => { if (m && m.id) known[m.id] = true; });
+                return db.ref('menus/' + stId).set(cur.concat(legacy.filter(m => m && m.id && !known[m.id])));
+            }).then(() => db.ref('stores/' + stId + '/menu').remove()).catch(() => { migratedMenus[stId] = false; });
+        }
+        function migrateAllLegacyMenus() {
+            Object.keys(state.stores || {}).forEach(id => {
+                const st = state.stores[id];
+                if (st && Array.isArray(st.menu) && st.menu.length) migrateLegacyMenu(id);
+            });
+        }
+        function subscribeStoreMenu(stId, cb) {
+            if (!stId) return;
+            const w = menuWatch[stId];
+            if (w) { if (cb) { w.subs.push(cb); cb(menuCache[stId] || []); } return; }
+            menuWatch[stId] = { ref: db.ref('menus/' + stId), subs: cb ? [cb] : [] };
+            menuWatch[stId].ref.on('value', snap => {
+                const v = snap.val(), items = Array.isArray(v) ? v : (v ? Object.values(v) : []);
+                const st = state.stores[stId], legacy = (st && Array.isArray(st.menu)) ? st.menu : null;
+                if (items.length === 0 && legacy && legacy.length) {
+                    // المنيو لسه مااتنقلش للعقدة الجديدة — نعرضه فورًا وننقله
+                    setStoreMenu(stId, legacy);
+                    notifyMenuSubs(stId, legacy);
+                    migrateLegacyMenu(stId);
+                    return;
+                }
+                setStoreMenu(stId, items);
+                notifyMenuSubs(stId, items);
+            }, () => {
+                // مفيش إذن قراءة على العقدة الجديدة — نرجع للمنيو القديم جوه المحل
+                const st = state.stores[stId], legacy = (st && Array.isArray(st.menu)) ? st.menu : [];
+                if (legacy.length) { setStoreMenu(stId, legacy); notifyMenuSubs(stId, legacy); }
+                else notifyMenuSubs(stId, menuCache[stId] || []);
+            });
+        }
+        function unsubscribeStoreMenu(stId, cb) {
+            const w = menuWatch[stId]; if (!w) return;
+            w.subs = cb ? w.subs.filter(f => f !== cb) : [];
+            if (!w.subs.length) { try { w.ref.off(); } catch (e) {} delete menuWatch[stId]; }
+        }
+
+        function paintClientMenu(items) {
+            const st = activeStore; if (!st) return;
+            const list = Array.isArray(items) ? items : [];
+            document.getElementById('menuItemsList').innerHTML = list.map(item => `
                 <div class="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-purple-100 dark:border-slate-800 flex items-center justify-between gap-2.5">
                     <div class="flex items-center gap-2.5">
                         <img src="${item.img || 'https://placehold.co/100x100/1e293b/f59e0b?text=Item'}" class="w-16 h-16 rounded-xl object-cover shrink-0">
@@ -1053,6 +1107,25 @@
                     <button onclick="addToCart('${item.id}')" class="bg-purple-600 text-white font-black px-3 py-2 rounded-xl text-xs shrink-0">+ أضف</button>
                 </div>
             `).join('') || `<p class="col-span-2 text-center text-xs text-slate-400 py-4">اضغط التالي لكتابة طلبك من (${st.name})</p>`;
+        }
+
+        function openStoreMenu(id) {
+            const st = state.stores[id];
+            if (!st) return;
+            if (st.open === false) { showToast("⚠️ هذا المحل مغلق حالياً", "", "🔴"); return; }
+            if (activeStore) unsubscribeStoreMenu(activeStore.id, paintClientMenu);
+            activeStore = st; rxImageBase64 = null;
+            document.getElementById('menuStoreName').innerText = st.name;
+            document.getElementById('menuStoreSub').innerText = `📍 ${st.zone} • ${st.spec || ''}`;
+            document.getElementById('menuStoreStatus').innerText = "مفتوح 🟢";
+            document.getElementById('menuStoreStatus').className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700";
+            document.getElementById('rxBox').classList.toggle('hidden', st.cat !== 'pharmacy');
+            document.getElementById('rxPreviewWrap').classList.add('hidden');
+            document.getElementById('ordFromZone').value = st.zone;
+            document.getElementById('ordFromDetail').value = st.name;
+
+            document.getElementById('menuItemsList').innerHTML = menuCache[id] ? '' : `<p class="col-span-2 text-center text-xs text-slate-400 py-4">⏳ جاري تحميل منيو ${st.name}...</p>`;
+            subscribeStoreMenu(id, paintClientMenu);
             goClientTab('menu');
         }
 
@@ -1103,6 +1176,7 @@
             recalcPrice(); goClientTab('cart');
         }
         function openDirectDelivery(veh) {
+            if (activeStore) unsubscribeStoreMenu(activeStore.id, paintClientMenu);
             cart = []; activeStore = null; updateCartUI();
             document.querySelectorAll('input[name="ordVehicle"]').forEach(r => r.checked = (r.value === veh));
             recalcPrice(); goClientTab('cart');
@@ -1467,7 +1541,7 @@
         function addStoreFB() {
             const name = document.getElementById('stName').value.trim(); if (!name) return;
             const id = "ST" + Math.floor(110 + Math.random() * 880);
-            db.ref('stores/' + id).set({ id, name, cat: document.getElementById('stCat').value, zone: document.getElementById('stZone').value, whatsapp: document.getElementById('stWA').value.trim() || state.settings.ownerWhatsapp, spec: document.getElementById('stSpec').value.trim(), offerText: document.getElementById('stOffer').value.trim(), contract: document.getElementById('stContract').checked, open: true, isNew: true, menu: [] }).then(() => { document.getElementById('stName').value = ''; showToast("✅ تم إضافة المحل لحظياً!"); });
+            db.ref('stores/' + id).set({ id, name, cat: document.getElementById('stCat').value, zone: document.getElementById('stZone').value, whatsapp: document.getElementById('stWA').value.trim() || state.settings.ownerWhatsapp, spec: document.getElementById('stSpec').value.trim(), offerText: document.getElementById('stOffer').value.trim(), contract: document.getElementById('stContract').checked, open: true, isNew: true }).then(() => { document.getElementById('stName').value = ''; showToast("✅ تم إضافة المحل لحظياً!"); });
         }
         function toggleStoreOpenFB(id, cur) { db.ref(`stores/${id}/open`).set(cur === false ? true : false); }
         function delStoreFB(id) { db.ref('stores/' + id).remove(); }
@@ -1488,18 +1562,37 @@
                 r.readAsDataURL(input.files[0]);
             }
         }
+        function readStoreMenu(stId) {
+            return db.ref('menus/' + stId).once('value').then(snap => {
+                const v = snap.val();
+                return Array.isArray(v) ? v : (v ? Object.values(v) : []);
+            });
+        }
         function addMenuItemFB() {
             const stId = document.getElementById('admMenuStoreSel').value, name = document.getElementById('admMenuName').value.trim(), price = Number(document.getElementById('admMenuPrice').value) || 0, url = document.getElementById('admMenuImgUrl').value.trim();
             if (!stId || !name) return;
-            const curMenu = (state.stores[stId]?.menu || []).slice();
-            curMenu.unshift({ id: "M" + Date.now(), name, price, img: admMenuImgBase64 || url || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=300&q=80" });
-            db.ref(`stores/${stId}/menu`).set(curMenu).then(() => { admMenuImgBase64 = null; document.getElementById('admMenuName').value = ''; document.getElementById('admMenuPrice').value = ''; document.getElementById('admMenuImgUrl').value = ''; showToast("✅ تمت إضافة الصنف للمنيو لحظياً!"); });
+            const item = { id: "M" + Date.now(), name, price, img: admMenuImgBase64 || url || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=300&q=80" };
+            readStoreMenu(stId).then(curMenu => db.ref('menus/' + stId).set([item].concat(curMenu))).then(() => { admMenuImgBase64 = null; document.getElementById('admMenuName').value = ''; document.getElementById('admMenuPrice').value = ''; document.getElementById('admMenuImgUrl').value = ''; showToast("✅ تمت إضافة الصنف للمنيو لحظياً!"); }).catch(() => showToast("⚠️ الصنف ماتحفظش — اتأكد من النت", "", "⚠️"));
         }
-        function delMenuItemFB(stId, mId) { db.ref(`stores/${stId}/menu`).set((state.stores[stId]?.menu || []).filter(m => m.id !== mId)); }
+        function delMenuItemFB(stId, mId) {
+            readStoreMenu(stId).then(curMenu => db.ref('menus/' + stId).set(curMenu.filter(m => m && m.id !== mId))).catch(() => {});
+        }
+        let adminMenuStoreId = null;
+        function paintAdminMenuPreview() {
+            const el = document.getElementById('admMenuPreviewGrid'), stId = adminMenuStoreId;
+            if (!el) return;
+            if (!stId) { el.innerHTML = ''; return; }
+            const items = menuCache[stId];
+            if (items === undefined) { el.innerHTML = `<p class="col-span-2 text-[11px] text-slate-400">⏳ جاري تحميل المنيو...</p>`; return; }
+            el.innerHTML = items.map(m => `<div class="bg-slate-50 dark:bg-black p-2 rounded-xl border text-xs flex justify-between items-center"><span class="truncate font-bold">${m.name} (${m.price}ج)</span><button onclick="delMenuItemFB('${stId}','${m.id}')" class="text-rose-500 font-black">✕</button></div>`).join('') || `<p class="col-span-2 text-[11px] text-slate-400">لا أصناف في المنيو لسه</p>`;
+        }
         function renderAdminMenuPreview() {
-            const stId = document.getElementById('admMenuStoreSel')?.value, el = document.getElementById('admMenuPreviewGrid');
-            if (!stId || !el || !state.stores[stId]) return;
-            el.innerHTML = (state.stores[stId].menu || []).map(m => `<div class="bg-slate-50 dark:bg-black p-2 rounded-xl border text-xs flex justify-between items-center"><span class="truncate font-bold">${m.name} (${m.price}ج)</span><button onclick="delMenuItemFB('${stId}','${m.id}')" class="text-rose-500 font-black">✕</button></div>`).join('');
+            const stId = document.getElementById('admMenuStoreSel')?.value;
+            if (!stId) return;
+            if (adminMenuStoreId === stId) { paintAdminMenuPreview(); return; }
+            if (adminMenuStoreId) unsubscribeStoreMenu(adminMenuStoreId, paintAdminMenuPreview);
+            adminMenuStoreId = stId;
+            subscribeStoreMenu(stId, paintAdminMenuPreview);
         }
 
         function addZoneFB() { const n = document.getElementById('newZoneName').value.trim(); if (!n) return; db.ref('sadatZones/' + n).set({ lat: 30.375, lon: 30.52, sector: Number(document.getElementById('newZoneSec').value) || 1 }).then(() => { document.getElementById('newZoneName').value = ''; showToast("✅ تم إضافة المنطقة!"); }); }
@@ -1735,7 +1828,7 @@
             populateDropdowns();
             initFirebase();
             applyRoleUI();
-            ensureAnonAuth().then(() => verifyDevicePairing()).catch(() => {});
+            ensureAnonAuth().then(() => { migrateAllLegacyMenus(); return verifyDevicePairing(); }).catch(() => {});
         };
     </script>
 
@@ -1821,3 +1914,4 @@
     </script>
 </body>
 </html>
+
