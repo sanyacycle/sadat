@@ -870,7 +870,7 @@
                         db.ref(key).set(DEFAULT_DATA[key]);
                     }
                     if (key === 'captains') captainsLoaded = true;
-                    if (key === 'stores') migrateAllLegacyMenus();
+                    if (key === 'stores') { storesLoaded = true; migrateAllLegacyMenus(); }
                     populateDropdowns();
                     renderAll();
                     // بعد وصول بيانات الطيارين نأكد إن الجهاز المتثبت على طيار بيفتح على صفحته
@@ -1056,7 +1056,9 @@
                 return db.ref('menus/' + stId).set(cur.concat(legacy.filter(m => m && m.id && !known[m.id])));
             }).then(() => db.ref('stores/' + stId + '/menu').remove()).catch(() => { migratedMenus[stId] = false; });
         }
+        let storesLoaded = false;
         function migrateAllLegacyMenus() {
+            if (!storesLoaded) return;
             Object.keys(state.stores || {}).forEach(id => {
                 const st = state.stores[id];
                 if (st && Array.isArray(st.menu) && st.menu.length) migrateLegacyMenu(id);
@@ -1914,4 +1916,3 @@
     </script>
 </body>
 </html>
-
