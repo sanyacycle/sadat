@@ -344,11 +344,11 @@
                 <div class="text-center space-y-1">
                     <div class="w-14 h-14 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center text-3xl mx-auto">🛵</div>
                     <h2 class="text-xl font-black text-amber-400">دخول طيارين صاروخ المدينة</h2>
-                    <p class="text-xs text-slate-400">أدخل رقم موبايلك وكود التفعيل الثابت. <b class="text-emerald-400">(دخول مرة واحدة، وبعدها بيفتح على صفحتك على طول!)</b></p>
-                    <p class="text-[11px] text-amber-300 font-bold">لو كنت داخل على الجهاز ده قبل كده: اكتب رقمك وكودك مرة أخيرة بس. ده تحديث أمان، وبعدها الجهاز هيفضل فاتح على صفحتك لوحده ومش هيسألك تاني.</p>
+                    <p class="text-xs text-slate-400">أدخل كود الطيار (زي CAP101) وكود التفعيل الثابت. <b class="text-emerald-400">(دخول مرة واحدة، وبعدها بيفتح على صفحتك على طول!)</b></p>
+                    <p class="text-[11px] text-amber-300 font-bold">لو كنت داخل على الجهاز ده قبل كده: اكتب كودك وكود التفعيل مرة أخيرة بس. ده تحديث أمان، وبعدها الجهاز هيفضل فاتح على صفحتك لوحده ومش هيسألك تاني.</p>
                 </div>
                 <form onsubmit="handleCaptainLogin(event)" class="space-y-3">
-                    <input type="tel" id="capPhoneIn" required placeholder="رقم الموبايل (010xxxxxxxx)" dir="ltr" class="w-full p-3 rounded-xl bg-black border border-slate-700 text-center font-black text-sm">
+                    <input type="text" id="capPhoneIn" required placeholder="كود الطيار (CAP101)" dir="ltr" autocomplete="off" autocapitalize="characters" class="w-full p-3 rounded-xl bg-black border border-slate-700 text-center font-black text-sm uppercase">
                     <input type="password" id="capPinIn" required placeholder="كود التفعيل الثابت" dir="ltr" class="w-full p-3 rounded-xl bg-black border border-slate-700 text-center font-black text-amber-400 tracking-widest">
                     <button type="submit" class="w-full bg-amber-500 text-slate-950 font-black py-3.5 rounded-xl text-sm shadow-lg">🔓 فتح الرادار الآن</button>
                 </form>
@@ -816,7 +816,7 @@
                 "ST108": { id: "ST108", name: "هايبر القدس وخضار السادات", cat: "market", zone: "المنطقة السكنية الرابعة", whatsapp: "01012345678", spec: "سوبر ماركت وخضار وفاكهة طازجة", open: true, isNew: false, contract: false, offerText: "", img: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80", menu: [{ id: "M9", name: "شنطة خضار طازج مشكلة", price: 110, img: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=300&q=80" }] }
             },
             captains: {
-                "CAP101": { id: "CAP101", name: "كابتن إسلام الساداتي", phone: "01099887766", pin: "1122", nationalId: "29504121701458", vehicle: "موتوسيكل", customRate: 20, balance: 64, totalPaid: 100, totalDeducted: 36, postpaidDue: 0, unpaidCount: 0, plan: "fixed", currentZone: "المنطقة السكنية التالتة (السوق)", lat: 30.3782, lon: 30.5185, lastLog: "جاهز لاستقبال الأوردرات" }
+                "CAP101": { id: "CAP101", name: "كابتن إسلام الساداتي", phone: "01099887766", vehicle: "موتوسيكل", customRate: 20, balance: 64, totalPaid: 100, totalDeducted: 36, postpaidDue: 0, unpaidCount: 0, plan: "fixed", currentZone: "المنطقة السكنية التالتة (السوق)", lat: 30.3782, lon: 30.5185, lastLog: "جاهز لاستقبال الأوردرات" }
             },
             orders: {},
             reviews: { "R1": { name: "أ. حسن", route: "المنطقة الرابعة", captainName: "كابتن إسلام الساداتي", stars: 5, text: "كود استلام المحل خلى المطعم يجهز طلبي فوراً!" } }
@@ -855,7 +855,7 @@
 
         // ================= 3. المزامنة اللحظية مع Firebase =================
         function initFirebase() {
-            ['settings', 'customCategories', 'sadatZones', 'stores', 'captains', 'orders', 'reviews'].forEach(key => {
+            ['settings', 'customCategories', 'sadatZones', 'stores', 'orders', 'reviews', 'captains_public'].forEach(key => {
                 db.ref(key).on('value', snap => {
                     if (snap.exists()) {
                         if (key === 'orders') {
@@ -869,15 +869,34 @@
                     } else if (DEFAULT_DATA[key] && Object.keys(DEFAULT_DATA[key]).length > 0) {
                         db.ref(key).set(DEFAULT_DATA[key]);
                     }
-                    if (key === 'captains') captainsLoaded = true;
                     if (key === 'stores') { storesLoaded = true; migrateAllLegacyMenus(); }
                     populateDropdowns();
                     renderAll();
-                    // بعد وصول بيانات الطيارين نأكد إن الجهاز المتثبت على طيار بيفتح على صفحته
-                    if (key === 'captains') applyRoleUI();
                 });
             });
             // سجل الأخطاء بقى للإدارة بس — بيتفتح بعد تسجيل الدخول جوه attachAdminOnlyListeners
+        }
+
+        // ===== بيانات الطيار بقت خاصة: كل جهاز بيقرأ سجل طياره هو بس =====
+        let ownCapRef = null, ownCapId = null, ownCapFails = 0, ownCapAt = 0;
+        function watchOwnCaptain(capId) {
+            if (!capId) return;
+            if (ownCapRef && ownCapId === capId) return;
+            if (ownCapId === capId && ownCapFails > 0 && (Date.now() - ownCapAt) < 15000) return;
+            if (ownCapRef) { try { ownCapRef.off(); } catch (e) {} }
+            ownCapRef = null; ownCapId = capId;
+            const start = () => {
+                const ref = db.ref('captains/' + capId);
+                ownCapRef = ref;
+                ref.on('value', snap => {
+                    ownCapFails = 0;
+                    if (snap.exists()) state.captains[capId] = snap.val();
+                    captainsLoaded = true;
+                    renderAll(); applyRoleUI();
+                }, () => { ownCapRef = null; ownCapFails++; ownCapAt = Date.now(); captainsLoaded = true; renderAll(); });
+            };
+            if (auth.currentUser) start();
+            else ensureAnonAuth().then(start).catch(() => { captainsLoaded = true; renderAll(); });
         }
 
         // ================= 4. قفل الأدوار والتنقل =================
@@ -899,6 +918,8 @@
         function isRiderDevice() { return Boolean(getRiderSession()); }
 
         function applyRoleUI() {
+            const _ownSess = getRiderSession();
+            if (_ownSess && _ownSess.captainId) watchOwnCaptain(_ownSess.captainId);
             const capBtn = document.getElementById('headerCaptainSwitchBtn');
             const session = getRiderSession();
             let r = getRole();
@@ -1212,15 +1233,21 @@
         }
         function captureGPS(dir) { document.getElementById(dir === 'from' ? 'fromGpsFeedback' : 'toGpsFeedback').innerText = "✓ تم تثبيت إحداثيات الـ GPS"; recalcPrice(); }
 
+        function nearbyCaptains() {
+            // بيانات الطيارين بقت خاصة — الرادار بيستخدم النطاق (المنطقة) بس بدون اسم أو رقم أو إحداثيات
+            return Object.values(state.captainsPublic || {}).filter(c => c && c.available !== false);
+        }
         function openNearbyCaptainModal() {
-            const cap = Object.values(state.captains || {})[0];
-            document.getElementById('nearbyCapText').innerText = cap ? `الطيار (${cap.name}) متواجد الآن بالقرب من (${cap.currentZone || 'السوق'}) وجاهز لاستلام طلبك!` : "يوجد طيارون جاهزون بالقرب منك الآن!";
+            const pubs = nearbyCaptains();
+            const cap = pubs.find(c => c.zone) || pubs[0];
+            document.getElementById('nearbyCapText').innerText = cap ? `يوجد طيار متاح الآن في (${cap.zone || 'السوق'}) وجاهز لاستلام طلبك!` : "يوجد طيارون جاهزون بالقرب منك الآن!";
             openModal('nearbyCaptainModal');
         }
         function prefillNearbyOrder() {
             closeModal('nearbyCaptainModal');
-            const cap = Object.values(state.captains || {})[0];
-            if (cap && cap.currentZone) document.getElementById('ordFromZone').value = cap.currentZone;
+            const pubs = nearbyCaptains();
+            const cap = pubs.find(c => c.zone) || pubs[0];
+            if (cap && cap.zone) document.getElementById('ordFromZone').value = cap.zone;
             openDirectDelivery('موتوسيكل');
         }
 
@@ -1247,8 +1274,10 @@
             };
             const orderPriv = { client: clientName, phone: clientPhone, fromDetail: fromDetail, toDetail: toDetail, pin: doorPin, rxImg: rxImageBase64 || null,
                 pickupLat: zF.lat, pickupLon: zF.lon, dropoffLat: zT.lat, dropoffLon: zT.lon, createdAt: createdAt };
-            if (auth.currentUser) order.ownerUid = auth.currentUser.uid;
-            db.ref('orders/' + id).set(order)
+            // جلسة مجهولة للعميل عشان يقدر يقرأ بيانات طلبه هو بس (زي رقم الطيار بعد الاستلام)
+            const authReady = auth.currentUser ? Promise.resolve(auth.currentUser) : ensureAnonAuth().catch(() => null);
+            authReady.then(u => { if (u) order.ownerUid = u.uid; })
+                .then(() => db.ref('orders/' + id).set(order))
                 .then(() => db.ref('orders_private/' + id).set(orderPriv))
                 .then(() => {
                     state.orderPrivate[id] = orderPriv;
@@ -1267,8 +1296,10 @@
         }
         function submitReview(e) {
             e.preventDefault();
-            const cap = state.captains[document.getElementById('revCaptainSelect').value];
-            db.ref('reviews').push({ name: document.getElementById('revName').value.trim(), route: document.getElementById('revZoneSelect').value, captainName: cap ? cap.name : "طيار صاروخ المدينة", stars: Number(document.getElementById('revStars').value), text: document.getElementById('revText').value.trim(), time: Date.now() });
+            const _sel = document.getElementById('revCaptainSelect');
+            const cap = state.captains[_sel.value];
+            const _selName = (_sel.selectedOptions && _sel.selectedOptions[0]) ? _sel.selectedOptions[0].text : '';
+            db.ref('reviews').push({ name: document.getElementById('revName').value.trim(), route: document.getElementById('revZoneSelect').value, captainName: (cap && cap.name) || _selName || "طيار صاروخ المدينة", stars: Number(document.getElementById('revStars').value), text: document.getElementById('revText').value.trim(), time: Date.now() });
             e.target.reset(); showToast("⭐ شكراً لمشاركتك رأيك!");
         }
 
@@ -1299,23 +1330,25 @@
                 state.orderPrivate = {};
                 try { localStorage.removeItem('sc_role_v4'); } catch (e) {}
                 switchView('captain');
-                showToast("🔑 فعّل الجهاز تاني", "اكتب رقمك وكودك مرة واحدة وهيفضل داخل", "🔑");
+                showToast("🔑 فعّل الجهاز تاني", "اكتب كود الطيار وكود التفعيل مرة واحدة وهيفضل داخل", "🔑");
             }).catch(() => {});
         }
         function handleCaptainLogin(e) {
             e.preventDefault();
-            const ph = document.getElementById('capPhoneIn').value.trim(), pin = document.getElementById('capPinIn').value.trim();
-            const cap = Object.values(state.captains || {}).find(c => c.phone === ph);
-            if (!cap) { showToast("❌ الرقم غير مسجل كطيار", "", "❌"); return; }
-            const finishLogin = () => {
-                const prev = getRole(), cnt = (prev.captainId === cap.id ? (prev.loginCount || 0) : 0) + 1;
-                saveRiderSession(cap);
-                setRole({ role: 'captain', captainId: cap.id, loginCount: cnt, loggedInNow: true });
+            const code = document.getElementById('capPhoneIn').value.trim().toUpperCase().replace(/\s+/g, ''), pin = document.getElementById('capPinIn').value.trim();
+            if (!/^CAP[0-9]{1,6}$/.test(code)) { showToast("❌ كود الطيار غير صحيح", "الكود شكله CAP وأرقام، زي CAP101", "❌"); return; }
+            // الربط مرة واحدة على الجهاز: قاعدة البيانات بتتحقق من كود التفعيل، وبعد كده الجهاز بيفضل داخل
+            capPair({ id: code }, pin).then(() => db.ref('captains/' + code).once('value')).then(snap => {
+                const rec = (snap && snap.exists()) ? snap.val() : null;
+                if (!rec) { showToast("⚠️ تعذر تحميل بيانات الطيار", "اتأكد من النت وحاول تاني", "⚠️"); return; }
+                const prev = getRole(), cnt = (prev.captainId === rec.id ? (prev.loginCount || 0) : 0) + 1;
+                state.captains[rec.id] = rec; captainsLoaded = true;
+                watchOwnCaptain(rec.id);
+                saveRiderSession(rec);
+                setRole({ role: 'captain', captainId: rec.id, loginCount: cnt, loggedInNow: true });
                 switchView('captain');
-                showToast(`🎉 أهلاً بك يا ${cap.name}!`, "الجهاز اتقفل على صفحتك، وهتفتح عليها على طول ⚡");
-            };
-            // الربط مرة واحدة على الجهاز: قاعدة البيانات بتتحقق من الكود، وبعد كده الجهاز بيفضل داخل
-            capPair(cap, pin).then(finishLogin).catch(err => {
+                showToast(`🎉 أهلاً بك يا ${rec.name}!`, "الجهاز اتقفل على صفحتك، وهتفتح عليها على طول ⚡");
+            }).catch(err => {
                 const msg = String((err && err.message) || err);
                 if (msg.indexOf('permission_denied') > -1 || msg.indexOf('PERMISSION_DENIED') > -1) { showToast("❌ كود التفعيل غير صحيح", "", "❌"); return; }
                 showToast("⚠️ تعذر تفعيل الجهاز", "اتأكد من النت وحاول تاني", "⚠️");
@@ -1339,7 +1372,10 @@
         }
         function changeCapZone(zName) {
             const cap = state.captains[getRole().captainId], z = (state.sadatZones || {})[zName];
-            if (cap && z) db.ref(`captains/${cap.id}`).update({ currentZone: zName, lat: z.lat, lon: z.lon });
+            if (cap && z) {
+                db.ref(`captains/${cap.id}`).update({ currentZone: zName, lat: z.lat, lon: z.lon });
+                db.ref(`captains_public/${cap.id}`).update({ zone: zName, vehicle: cap.vehicle || 'موتوسيكل', available: true, updatedAt: Date.now() });
+            }
         }
         function setCaptainPlan(p) { const cap = state.captains[getRole().captainId]; if (cap) db.ref(`captains/${cap.id}/plan`).set(p).then(() => showToast("✅ تم تحديث نظام عملك")); }
 
@@ -1362,7 +1398,9 @@
             const comm = Number((o.fee * rate / 100).toFixed(1));
             if (cap.plan === 'fixed') db.ref(`captains/${cap.id}`).update({ balance: Number((cap.balance - comm).toFixed(1)), totalDeducted: Number(((cap.totalDeducted || 0) + comm).toFixed(1)), lastLog: `تم خصم ${comm}ج من أوردر #${o.storeCode}` });
             else db.ref(`captains/${cap.id}`).update({ postpaidDue: Number(((cap.postpaidDue || 0) + comm).toFixed(1)), unpaidCount: (cap.unpaidCount || 0) + 1, lastLog: `تم تسجيل ${comm}ج مؤجل لأوردر #${o.storeCode}` });
-            db.ref(`orders/${o.id}`).update({ status: "جاري التوصيل", captainId: cap.id, captainName: cap.name, commission: comm, riderNet: Number((o.fee - comm).toFixed(1)) }).then(() => loadOrderPrivate([o.id]));
+            db.ref(`orders/${o.id}`).update({ status: "جاري التوصيل", captainId: cap.id, captainName: cap.name, commission: comm, riderNet: Number((o.fee - comm).toFixed(1)) })
+                .then(() => db.ref(`orders_private/${o.id}/captainPhone`).set(cap.phone || ''))
+                .then(() => loadOrderPrivate([o.id]));
             closeModal('trustModal'); showToast(`✅ تم استلام الأوردر #${o.storeCode}`);
         }
         function openClearance(id) { pendingOrderId = id; document.getElementById('clearPinInput').value = ''; openModal('clearanceModal'); }
@@ -1391,6 +1429,7 @@
             if (adminListenersAttached) return;
             adminListenersAttached = true;
             db.ref('private').on('value', snap => { state.private = snap.val() || {}; }, () => {});
+            db.ref('captains').on('value', snap => { state.captains = snap.val() || {}; captainsLoaded = true; renderAll(); applyRoleUI(); }, () => {});
             db.ref('captains_private').on('value', snap => { state.captainsPrivate = snap.val() || {}; renderAll(); }, () => {});
             db.ref('orders_private').on('value', snap => { state.orderPrivate = snap.val() || {}; renderAll(); }, () => {});
             db.ref('system_logs').limitToLast(10).on('value', snap => {
@@ -1437,7 +1476,7 @@
                 .catch(() => showToast("⚠️ سجّل الخروج وادخل تاني وبعدين غيّر كلمة السر", "", "⚠️"));
         }
         function lockAdmin() { adminUnlocked = false; document.getElementById('headerAdminBtn').classList.add('hidden'); auth.signOut(); switchView(isRiderDevice() ? 'captain' : 'client'); }
-        auth.onAuthStateChanged(u => { if (!u) anonAuthPromise = null; if (isAdminUser(u)) unlockAdminUI(); else lockAdminUI(); });
+        auth.onAuthStateChanged(u => { if (!u) anonAuthPromise = null; if (isAdminUser(u)) unlockAdminUI(); else lockAdminUI(); try { renderAll(); } catch (e) {} });
 
         // أرشفة احتياطية لـ Google Sheets + نسخ الكود لـ GitHub
         function pushBackupToGoogleSheet() {
@@ -1606,9 +1645,9 @@
             const pin = document.getElementById('newCapPin').value.trim() || String(Math.floor(1000 + Math.random() * 8999));
             const nationalId = document.getElementById('newCapNat').value.trim() || "—", vehicle = document.getElementById('newCapVeh').value;
             const id = "CAP" + Math.floor(100 + Math.random() * 899);
-            db.ref('captains_private/' + id).set({ pin: String(pin), nationalId }).then(() => db.ref('captains/' + id).set({ id, name, phone, vehicle, customRate: state.settings.prepaidComm, balance: 100, totalPaid: 100, totalDeducted: 0, postpaidDue: 0, unpaidCount: 0, plan: "fixed", currentZone: Object.keys(state.sadatZones)[0] || "السوق", lat: 30.3782, lon: 30.5185, lastLog: "تم التفعيل برصيد 100ج" })).then(() => {
+            db.ref('captains_private/' + id).set({ pin: String(pin), nationalId }).then(() => db.ref('captains/' + id).set({ id, name, phone, vehicle, customRate: state.settings.prepaidComm, balance: 100, totalPaid: 100, totalDeducted: 0, postpaidDue: 0, unpaidCount: 0, plan: "fixed", currentZone: Object.keys(state.sadatZones)[0] || "السوق", lat: 30.3782, lon: 30.5185, lastLog: "تم التفعيل برصيد 100ج" })).then(() => db.ref('captains_public/' + id).set({ zone: Object.keys(state.sadatZones)[0] || "السوق", vehicle, available: true, updatedAt: Date.now() })).then(() => {
                 e.target.reset(); showToast(`✅ تم تسجيل ${name} بكود ${pin}`);
-                window.open(`https://wa.me/${phone.replace(/^0/, '20')}?text=${encodeURIComponent(`أهلاً بك يا ${name} في صاروخ المدينة 🛵\nرابط التطبيق: https://sanyacycle.github.io/sadat/\nرقمك: ${phone}\n🔑 كود الدخول الثابت: *${pin}*`)}`, '_blank');
+                window.open(`https://wa.me/${phone.replace(/^0/, '20')}?text=${encodeURIComponent(`أهلاً بك يا ${name} في صاروخ المدينة 🛵\nرابط التطبيق: https://sanyacycle.github.io/sadat/\n🆔 كود الطيار: *${id}*\n🔑 كود التفعيل الثابت: *${pin}*`)}`, '_blank');
             });
         }
         function loadCapToEdit(id) {
@@ -1623,6 +1662,7 @@
             const newPin = document.getElementById('editCapPin').value.trim();
             const pinStep = newPin ? db.ref('captains_private/' + id + '/pin').set(newPin) : Promise.resolve();
             pinStep.then(() => db.ref('captains/' + id).update({ vehicle: document.getElementById('editCapVeh').value, customRate: Number(document.getElementById('editCapRate').value) || 20, balance: Number(document.getElementById('editCapBal').value) || 0 }))
+                .then(() => db.ref('captains_public/' + id).update({ vehicle: document.getElementById('editCapVeh').value, updatedAt: Date.now() }))
                 .then(() => showToast("✅ تم حفظ تعديلات الطيار لحظياً!"));
         }
         function quickRechargeEditCap() {
@@ -1679,12 +1719,15 @@
                 <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-purple-100 dark:border-slate-800 space-y-2 text-xs">
                     <div class="flex justify-between font-black"><span class="text-purple-700 dark:text-amber-400">#${o.storeCode} • ${o.from}</span><span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[10px]">${o.status}</span></div>
                     <div class="text-slate-500">إلى: ${o.to}${mine && mine.toDetail ? ' (' + mine.toDetail + ')' : ''} • ${o.fee} ج.م</div>
+                    ${myOrder(o.id) && o.captainId ? `<div class="bg-slate-100 dark:bg-black p-2 rounded-xl font-black text-[11px] flex justify-between items-center gap-2"><span>🛵 الطيار: ${o.captainName || ''}</span>${mine && mine.captainPhone ? `<a href="tel:${mine.captainPhone}" class="text-purple-600 underline">📞 اتصل بالطيار</a>` : `<span class="text-slate-400 font-normal">رقم الطيار يظهر بعد الاستلام</span>`}</div>` : ''}
                     ${mine && mine.pin ? `<div class="grid grid-cols-2 gap-2 text-center"><div class="bg-slate-100 dark:bg-black p-1.5 rounded-xl font-black">كود المحل: #${o.storeCode}</div><div class="bg-slate-900 text-amber-400 p-1.5 rounded-xl font-black">كود الباب: ${mine.pin}</div></div>` : `<div class="text-[10px] text-slate-400 text-center">كود الباب والعنوان بيظهروا لصاحب الطلب بس</div>`}
                     <button onclick="sendOrderToStoreWA('${o.id}')" class="w-full bg-emerald-600 text-white py-2 rounded-xl font-black"><i class="fa-brands fa-whatsapp ml-1"></i> إرسال الطلب لواتساب المحل</button>
                 </div>`;
             }).join('') || `<p class="text-center text-xs text-slate-400">لا توجد طلبات حالياً</p>`;
 
-            document.getElementById('revCaptainSelect').innerHTML = capsArr.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+            const myCapOptions = [...new Map(ordersArr.filter(o => o.captainId && o.captainName).map(o => [o.captainId, o.captainName])).entries()].map(([id, name]) => ({ id, name }));
+            const revCaps = capsArr.length ? capsArr.map(c => ({ id: c.id, name: c.name })) : myCapOptions;
+            document.getElementById('revCaptainSelect').innerHTML = revCaps.length ? revCaps.map(c => `<option value="${c.id}">${c.name}</option>`).join('') : `<option value="">طيار صاروخ المدينة</option>`;
             document.getElementById('publicReviewsWall').innerHTML = Object.values(state.reviews || {}).map(r => `<div class="bg-slate-50 dark:bg-black p-2.5 rounded-xl text-xs"><div class="flex justify-between font-black"><span>${r.name}</span><span>${'⭐'.repeat(r.stars || 5)}</span></div><p class="text-slate-600 dark:text-slate-300 mt-0.5">"${r.text}"</p></div>`).join('');
 
             const r = getRole(), cap = r.captainId ? state.captains[r.captainId] : null;
