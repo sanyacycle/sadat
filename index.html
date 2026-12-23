@@ -866,6 +866,7 @@
                             lastOrderCount = Object.keys(val).length;
                         }
                         state[key] = snap.val();
+                        if (key === 'captains_public') state.captainsPublic = state[key] || {};
                     } else if (DEFAULT_DATA[key] && Object.keys(DEFAULT_DATA[key]).length > 0) {
                         db.ref(key).set(DEFAULT_DATA[key]);
                     }
