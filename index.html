@@ -1270,10 +1270,12 @@
                 pickupLabel: activeStore ? activeStore.name : 'استلام من العميل',
                 vehicle: document.querySelector('input[name="ordVehicle"]:checked').value, pay: document.querySelector('input[name="ordPay"]:checked').value,
                 from: fromZ, to: toZ,
-                desc: document.getElementById('ordDesc').value.trim(), fee, status: "متاح", captainId: null,
+                itemCount: cart.length, fee, status: "متاح", captainId: null,
                 createdAt
             };
+            const orderDesc = document.getElementById('ordDesc').value.trim();
             const orderPriv = { client: clientName, phone: clientPhone, fromDetail: fromDetail, toDetail: toDetail, pin: doorPin, rxImg: rxImageBase64 || null,
+                desc: orderDesc,
                 pickupLat: zF.lat, pickupLon: zF.lon, dropoffLat: zT.lat, dropoffLon: zT.lon, createdAt: createdAt };
             // جلسة مجهولة للعميل عشان يقدر يقرأ بيانات طلبه هو بس (زي رقم الطيار بعد الاستلام)
             const authReady = auth.currentUser ? Promise.resolve(auth.currentUser) : ensureAnonAuth().catch(() => null);
@@ -1282,7 +1284,7 @@
                 .then(() => db.ref('orders_private/' + id).set(orderPriv))
                 .then(() => {
                     state.orderPrivate[id] = orderPriv;
-                    saveMyOrder(id, { pin: doorPin, toDetail: toDetail, fromDetail: fromDetail, client: clientName, storeCode: order.storeCode });
+                    saveMyOrder(id, { pin: doorPin, toDetail: toDetail, fromDetail: fromDetail, client: clientName, storeCode: order.storeCode, desc: orderDesc });
                     cart = []; rxImageBase64 = null; updateCartUI(); document.getElementById('checkoutForm').reset();
                     if (!adminUnlocked) setRole({ role: 'client' });
                     showToast(`🚀 تم إرسال طلبك!`, `كود المحل: #${order.storeCode} • كود الباب: ${doorPin}`);
@@ -1293,7 +1295,7 @@
         function sendOrderToStoreWA(id) {
             const o = state.orders[id]; if (!o) return;
             const ph = (o.storeWA || state.settings.ownerWhatsapp).replace(/^0/, '20');
-            window.open(`https://wa.me/${ph}?text=${encodeURIComponent(`🛍️ *طلب جديد من صاروخ المدينة*\n🔑 كود المحل: #${o.storeCode}\n👤 العميل: ${(privOf(o.id).client || (myOrder(o.id) || {}).client || 'عميل')} (${o.to})\n📦 الطلب: ${o.desc}\n💳 الدفع: ${o.pay}`)}`, '_blank');
+            window.open(`https://wa.me/${ph}?text=${encodeURIComponent(`🛍️ *طلب جديد من صاروخ المدينة*\n🔑 كود المحل: #${o.storeCode}\n👤 العميل: ${(privOf(o.id).client || (myOrder(o.id) || {}).client || 'عميل')} (${o.to})\n📦 الطلب: ${(privOf(o.id).desc || (myOrder(o.id) || {}).desc || (o.itemCount ? o.itemCount + ' صنف' : '—'))}\n💳 الدفع: ${o.pay}`)}`, '_blank');
         }
         function submitReview(e) {
             e.preventDefault();
@@ -1389,7 +1391,7 @@
             const comm = Number((o.fee * rate / 100).toFixed(1));
             if (cap.plan === 'fixed' && cap.balance < comm) { showToast("⚠️ رصيد مسطرتك لا يكفي، اشحن الباقة", "", "⚠️"); return; }
             pendingOrderId = orderId;
-            document.getElementById('trustContent').innerHTML = `<div>🔑 كود المحل: <b class="text-amber-400">#${o.storeCode}</b></div><div>📦 ${o.desc} | 💳 ${o.pay}</div><div>📍 مِـن: ${o.from}${o.pickupLabel ? ' (' + o.pickupLabel + ')' : ''} ⬅ إلـى: ${o.to}</div><div class="text-[11px] text-slate-400">عنوان العميل ورقم تليفونه وكود الباب بيظهروا بعد الاستلام</div><div>💰 التوصيل: ${o.fee}ج | الخصم: ${comm}ج | صافي جيبك: <b class="text-emerald-400">${(o.fee - comm).toFixed(1)}ج</b></div>`;
+            document.getElementById('trustContent').innerHTML = `<div>🔑 كود المحل: <b class="text-amber-400">#${o.storeCode}</b></div><div>📦 ${(privOf(o.id).desc || (myOrder(o.id) || {}).desc || (o.itemCount ? o.itemCount + ' صنف' : '—'))} | 💳 ${o.pay}</div><div>📍 مِـن: ${o.from}${o.pickupLabel ? ' (' + o.pickupLabel + ')' : ''} ⬅ إلـى: ${o.to}</div><div class="text-[11px] text-slate-400">عنوان العميل ورقم تليفونه وكود الباب بيظهروا بعد الاستلام</div><div>💰 التوصيل: ${o.fee}ج | الخصم: ${comm}ج | صافي جيبك: <b class="text-emerald-400">${(o.fee - comm).toFixed(1)}ج</b></div>`;
              openModal('trustModal');
         }
         function confirmAcceptOrder() {
@@ -1766,7 +1768,7 @@
                 }).join('');
 
                 const vFilt = document.getElementById('capVehFilter')?.value || 'all', cQ = (document.getElementById('capSearchInput')?.value || '').toLowerCase();
-                const avail = ordersArr.filter(o => o.status === 'متاح' && (vFilt === 'all' || o.vehicle === vFilt) && (!cQ || o.from.toLowerCase().includes(cQ) || o.to.toLowerCase().includes(cQ) || o.desc.toLowerCase().includes(cQ)))
+                const avail = ordersArr.filter(o => o.status === 'متاح' && (vFilt === 'all' || o.vehicle === vFilt) && (!cQ || o.from.toLowerCase().includes(cQ) || o.to.toLowerCase().includes(cQ) || String(o.desc || '').toLowerCase().includes(cQ) || String(o.pickupLabel || '').toLowerCase().includes(cQ)))
                     .map(o => { const zc = zoneCoords(o.from); return { ...o, dKm: calcDist(cap.lat || 30.3782, cap.lon || 30.5185, zc.lat, zc.lon), zoneLat: zc.lat, zoneLon: zc.lon }; })
                     .sort((a, b) => a.dKm - b.dKm);
 
@@ -1784,7 +1786,7 @@
                         </div>
                         <div class="font-bold">مِـن: ${o.from}${o.pickupLabel ? ' (' + o.pickupLabel + ')' : ''}</div>
                         <div class="font-bold text-purple-600 dark:text-purple-400">إلـى: ${o.to}</div>
-                        <div class="text-slate-500">📦 ${o.desc} | 💳 ${o.pay}</div>
+                        <div class="text-slate-500">📦 ${o.itemCount ? o.itemCount + ' صنف' : 'طلب مباشر'} | 💳 ${o.pay}</div>
                         <div class="text-[11px] text-slate-400">عنوان العميل ورقمه وكود الباب بيظهروا بعد الاستلام</div>
                         <div class="flex gap-1.5">
                             <button onclick="openTrustReceipt('${o.id}')" class="flex-1 bg-emerald-600 text-white font-black py-2.5 rounded-xl shadow">✅ قبول واستلام الكود</button>
