@@ -1722,6 +1722,7 @@
                 <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-purple-100 dark:border-slate-800 space-y-2 text-xs">
                     <div class="flex justify-between font-black"><span class="text-purple-700 dark:text-amber-400">#${o.storeCode} • ${o.from}</span><span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full text-[10px]">${o.status}</span></div>
                     <div class="text-slate-500">إلى: ${o.to}${mine && mine.toDetail ? ' (' + mine.toDetail + ')' : ''} • ${o.fee} ج.م</div>
+                    ${mine && mine.desc ? `<div class="text-slate-500">📦 ${mine.desc}</div>` : ''}
                     ${myOrder(o.id) && o.captainId ? `<div class="bg-slate-100 dark:bg-black p-2 rounded-xl font-black text-[11px] flex justify-between items-center gap-2"><span>🛵 الطيار: ${o.captainName || ''}</span>${mine && mine.captainPhone ? `<a href="tel:${mine.captainPhone}" class="text-purple-600 underline">📞 اتصل بالطيار</a>` : `<span class="text-slate-400 font-normal">رقم الطيار يظهر بعد الاستلام</span>`}</div>` : ''}
                     ${mine && mine.pin ? `<div class="grid grid-cols-2 gap-2 text-center"><div class="bg-slate-100 dark:bg-black p-1.5 rounded-xl font-black">كود المحل: #${o.storeCode}</div><div class="bg-slate-900 text-amber-400 p-1.5 rounded-xl font-black">كود الباب: ${mine.pin}</div></div>` : `<div class="text-[10px] text-slate-400 text-center">كود الباب والعنوان بيظهروا لصاحب الطلب بس</div>`}
                     <button onclick="sendOrderToStoreWA('${o.id}')" class="w-full bg-emerald-600 text-white py-2 rounded-xl font-black"><i class="fa-brands fa-whatsapp ml-1"></i> إرسال الطلب لواتساب المحل</button>
@@ -1759,6 +1760,7 @@
                     <div class="bg-amber-50 dark:bg-amber-950/30 border-2 border-amber-400 p-3.5 rounded-2xl space-y-2 text-xs">
                         <div class="flex justify-between font-black"><span>بعهدتك: #${o.storeCode}${f.client ? ' (' + f.client + ')' : ''}</span><span class="text-emerald-600">${o.fee} ج</span></div>
                         <div>مِـن: ${o.from}${f.fromDetail ? ' (' + f.fromDetail + ')' : ''} ⬅ إلـى: ${o.to}${f.toDetail ? ' (' + f.toDetail + ')' : ''}</div>
+                        ${f.desc ? `<div class="bg-white dark:bg-slate-900 p-1.5 rounded-xl font-black">📦 ${f.desc}</div>` : ''}
                         ${f.rxImg ? `<img src="${f.rxImg}" class="w-24 h-24 rounded-xl object-cover border border-cyan-400">` : ''}
                         ${f.phone ? `<div>📞 <a href="tel:${f.phone}" class="underline font-black text-purple-600">${f.phone}</a></div>` : `<div class="text-[11px] text-slate-400">جاري تحميل بيانات العميل...</div>`}
                         ${f.pin ? `<div class="bg-slate-900 text-amber-400 p-1.5 rounded-xl font-black text-center">كود الباب: ${f.pin}</div>` : ''}
