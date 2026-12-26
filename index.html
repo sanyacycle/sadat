@@ -1890,6 +1890,7 @@
       const storeCat = params.get('cat') || 'مطعم', storeRate = params.get('rate') || '4.8', storeRev = params.get('rev') || '50+', storeAddr = params.get('addr') || 'مدينة السادات', storePhone = params.get('ph') || '';
       const SCRIPT_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbz4YVi0KjcHp9tAb34Qp1E20RUPX7yHohfzNBQ4xOB28cCnOKLiwy5x0S9YjtJx-zo/exec";
       const ADMIN_WHATSAPP = "201000596217";
+      const LOGGER_URL = "https://script.google.com/macros/s/AKfycbwJLK_Jlr_NF1_6JuIILK-nlkw1NtRzYifI4l8wfCkfXkLsBXXiIp3Ps9qzugdD0nK8/exec";
       const fullText = (storeCat + " " + storeName).toLowerCase();
       let isPharmacy = fullText.includes("صيدل") || fullText.includes("pharmacy") || fullText.includes("دكتور");
       let themeColor = isPharmacy ? "#0284c7" : "#ea580c", themeGradient = isPharmacy ? "linear-gradient(135deg, #0369a1, #0ea5e9)" : "linear-gradient(135deg, #c2410c, #f97316)";
@@ -1939,24 +1940,45 @@
       document.getElementById('close-preview-btn').addEventListener('click', () => pageModal.remove());
       const pharmBtn = document.getElementById('instant-pharmacy-btn');
       if (pharmBtn) pharmBtn.addEventListener('click', async function() {
-        this.innerText = "⏳ جاري التفعيل..."; this.disabled = true;
-        try { await fetch(SCRIPT_WEB_APP_URL, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ action: "activate_pharmacy", storeName, phone: storePhone, address: storeAddr, rating: storeRate }) }); } catch(e) {}
-        this.style.background = "#16a34a"; this.innerText = "🎉 تم تفعيل الصيدلية بنجاح!";
+        const self = this;
+        const showPharmFallback = function() {
+          self.style.background = "#f59e0b"; self.innerText = "⚠️ ماقدرناش نستلم طلبك، ابعتلنا على واتساب";
+          self.disabled = false;
+          self.onclick = function() { window.open("https://wa.me/" + ADMIN_WHATSAPP + "?text=" + waFallbackMsg, "_blank"); };
+        };
+        self.innerText = "⏳ جاري إرسال الطلب..."; self.disabled = true;
+        let ok = false;
+        try {
+          const res = await fetch(SCRIPT_WEB_APP_URL, { method: 'POST', body: JSON.stringify({ action: "activate_pharmacy", storeName, phone: storePhone, address: storeAddr, rating: storeRate }) });
+          const data = await res.json();
+          ok = !!(data && data.status === "success");
+        } catch(e) { ok = false; }
+        if (ok) {
+          self.style.background = "#16a34a"; self.innerText = "وصلنا طلبك، هنفعّل المحل ونتواصل معاك";
+        } else { showPharmFallback(); }
       });
       const menuInput = document.getElementById('ai-menu-input');
       if (menuInput) menuInput.addEventListener('change', function(e) {
         const file = e.target.files[0]; if (!file) return;
         const btn = document.getElementById('ai-upload-btn'); btn.innerText = "🤖 جاري تفريغ المنيو بالذكاء الاصطناعي..."; btn.disabled = true;
+        const showMenuFallback = function() {
+          btn.style.background = "#f59e0b"; btn.innerText = "⚠️ ماقدرناش نستلم المنيو، ابعتلنا على واتساب";
+          btn.disabled = false;
+          btn.onclick = function() { window.open("https://wa.me/" + ADMIN_WHATSAPP + "?text=" + waFallbackMsg, "_blank"); };
+        };
         const reader = new FileReader();
         reader.onload = async function(ev) {
           try {
+            fetch(LOGGER_URL, { method: 'POST', body: JSON.stringify({ action: "log_lead", storeName, category: storeCat, phone: storePhone, address: storeAddr, rating: storeRate }) }).catch(function(){});
+          } catch(logErr) {}
+          try {
             const res = await fetch(SCRIPT_WEB_APP_URL, { method: 'POST', body: JSON.stringify({ action: "upload_menu", storeName, category: storeCat, phone: storePhone, address: storeAddr, rating: storeRate, mimeType: file.type, imageBase64: ev.target.result.split(',')[1] }) });
             const data = await res.json();
-            if (data.status === "success" && data.items) {
+            if (data && data.status === "success" && data.items && data.items.length) {
               btn.style.background = "#0f172a"; btn.innerText = "✅ تم استخراج " + data.itemsCount + " صنف!";
               document.getElementById('preview-menu-list').innerHTML = data.items.map(i => `<div style="display:flex;justify-content:space-between;background:#f0fdf4;border:1px solid #86efac;padding:12px;border-radius:16px;"><div><b>✅ ${i.name}</b><div style="font-size:12px;color:#15803d;">يدفع الكابتن: ${i.payToMerchant} ج.م</div></div><b>${i.price} ج.م</b></div>`).join('');
-            }
-          } catch(err) { btn.style.background = "#16a34a"; btn.innerText = "✅ تم استلام المنيو وتفعيل الحساب!"; }
+            } else { showMenuFallback(); }
+          } catch(err) { showMenuFallback(); }
         };
         reader.readAsDataURL(file);
       });
